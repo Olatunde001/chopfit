@@ -11,7 +11,7 @@ import { EmptyState } from './art.tsx';
 import { ProgressRing } from './diagrams.tsx';
 import type { WeightRepository } from './repository.ts';
 import { WeightChart, formatDate } from './WeightChart.tsx';
-import { currentWeek, loadDone, loadSettings } from './Workouts.tsx';
+import { completedThisWeek, currentWeek, loadDone, loadSettings } from './Workouts.tsx';
 
 import { loadMealCheckIns, localDate } from './mealCheckIns.ts';
 
@@ -43,32 +43,40 @@ function PlanCheck({ analysis, entries, currentWeightKg, planStartedOn }: Omit<P
     },
   ) : null;
 
-  const { weekStart } = currentWeek();
+  const { weekStart, todayIndex } = currentWeek();
   const today = localDate();
-  const mealsFollowed = Object.keys(loadMealCheckIns()).filter((key) => {
+  const meals = Object.entries(loadMealCheckIns()).filter(([key]) => {
     const date = key.slice(0, 10);
     return date >= weekStart && date <= today;
-  }).length;
-  const done = loadDone();
+  }).sort(([a], [b]) => b.slice(0, 10).localeCompare(a.slice(0, 10)));
+  const workouts = completedThisWeek(loadDone(), weekStart, todayIndex);
   const week = planWorkoutWeek({ ...loadSettings(), weightKg: currentWeightKg, goal: plan.direction });
-  const planned = week.days.map((d, i) => (d ? i : -1)).filter((i) => i >= 0);
-  const completed = planned.filter((i) => done.has(`${weekStart}:${i}`)).length;
+  const weighIns = entries.filter((entry) => entry.date >= weekStart && entry.date <= today);
+  const firstWeight = weighIns[0];
+  const recentWeight = weighIns[weighIns.length - 1];
+  const weightChange = firstWeight && recentWeight && firstWeight.date !== recentWeight.date
+    ? Math.round((recentWeight.weightKg - firstWeight.weightKg) * 10) / 10 : null;
+
 
   return (
     <section className="card feature">
-      <h2>Plan check</h2>
+      <h2>This week</h2>
       <div className="stats">
         <div className="stat">
           <div className="value">{plan.dailyCalorieTarget} kcal</div>
           <p className="label">Daily eating target</p>
         </div>
         <div className="stat">
-          <div className="value">{completed} of {planned.length}</div>
-          <p className="label">Workouts done this week</p>
+          <div className="value">{workouts.length}</div>
+          <p className="label">Workouts completed · {week.summary.sessions} planned</p>
         </div>
         <div className="stat">
-          <div className="value">{mealsFollowed}</div>
-          <p className="label">Meals marked as followed this week</p>
+          <div className="value">{meals.length}</div>
+          <p className="label">Meals logged</p>
+        </div>
+        <div className="stat">
+          <div className="value">{weightChange === null ? '—' : `${weightChange > 0 ? '+' : ''}${weightChange} kg`}</div>
+          <p className="label">{weightChange === null ? 'Log two weigh-ins this week to see a change' : 'Change between this week’s first and latest weigh-ins'}</p>
         </div>
         {last && expected !== null && (
           <div className="stat">
@@ -77,8 +85,20 @@ function PlanCheck({ analysis, entries, currentWeightKg, planStartedOn }: Omit<P
           </div>
         )}
       </div>
+      {meals.length > 0 && (
+        <details>
+          <summary>Meals logged this week</summary>
+          <ul>{meals.map(([key, meal]) => <li key={key}>{formatDate(key.slice(0, 10))} · {meal.name}{meal.portion ? ` · ${meal.portion}` : ''}</li>)}</ul>
+        </details>
+      )}
+      {workouts.length > 0 && (
+        <details>
+          <summary>Completed workouts this week</summary>
+          <ul>{workouts.map((workout) => <li key={workout.key}>{formatDate(workout.date)} · {workout.name}</li>)}</ul>
+        </details>
+      )}
       {expected !== null && (
-        <p className="gap-note">This estimate starts from your plan date. Use your trend to put individual weigh-ins in context.</p>
+        <p className="gap-note">Estimated plan weight by {last && formatDate(last.date)} is {expected} kg. Use your trend to put individual weigh-ins in context.</p>
       )}
       {plan.direction === 'maintain' && (
         <p className="gap-note">For maintenance, look at how your weight trends around your goal over time.</p>

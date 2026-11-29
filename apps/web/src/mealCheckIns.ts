@@ -9,19 +9,33 @@ export function localDate(): string {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
-export function loadMealCheckIns(): Record<string, string> {
+export interface MealCheckIn {
+  name: string;
+  portion?: string;
+  kcal?: number;
+}
+
+export function loadMealCheckIns(): Record<string, MealCheckIn> {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') ?? {};
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') ?? {};
+    const entries: Record<string, MealCheckIn> = {};
+    for (const [key, value] of Object.entries(stored)) {
+      if (typeof value === 'string') entries[key] = { name: value };
+      else if (value && typeof value === 'object' && 'name' in value && typeof value.name === 'string') {
+        entries[key] = value as MealCheckIn;
+      }
+    }
+    return entries;
   } catch {
     return {};
   }
 }
 
-export function saveMealCheckIn(date: string, slot: MealSlot, name: string | null) {
+export function saveMealCheckIn(date: string, slot: MealSlot, meal: MealCheckIn | null) {
   const entries = loadMealCheckIns();
   const key = `${date}:${slot}`;
-  if (name === null) delete entries[key];
-  else entries[key] = name;
+  if (meal === null) delete entries[key];
+  else entries[key] = meal;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
   return entries;
 }

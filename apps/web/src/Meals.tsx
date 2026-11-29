@@ -8,9 +8,10 @@ import {
   type DayPlan,
   type EligibleResult,
   type MealSlot,
+  type PlannedMeal,
   type OilLevel,
 } from '@mealprep/core';
-import { loadMealCheckIns, localDate, saveMealCheckIn } from './mealCheckIns.ts';
+import { loadMealCheckIns, localDate, saveMealCheckIn, type MealCheckIn } from './mealCheckIns.ts';
 import { CalorieRing } from './diagrams.tsx';
 import { Icon, type IconName } from './icons.tsx';
 
@@ -140,18 +141,21 @@ export function Meals({ analysis }: { analysis: EligibleResult }) {
   const [selectedDate, setSelectedDate] = useState(today);
   const selectedDay = dayNumber(selectedDate);
   const day = selectedDay >= start && selectedDay < start + 7 ? selectedDay - start : 0;
-  const isToday = start + day === todayNumber;
+  const mealDate = dateAt(start + day);
+  const canLog = start + day <= todayNumber;
   const [menus, setMenus] = useState<Record<string, DayPlan[]>>({});
   const [menuError, setMenuError] = useState(false);
   const [checkIns, setCheckIns] = useState(loadMealCheckIns);
   const [checkInError, setCheckInError] = useState(false);
 
-  function checkIn(slot: MealSlot, name: string | null) {
+  function checkIn(date: string, slot: MealSlot, meal: MealCheckIn | null) {
     try {
-      setCheckIns(saveMealCheckIn(localDate(), slot, name));
+      setCheckIns(saveMealCheckIn(date, slot, meal));
       setCheckInError(false);
+      return true;
     } catch {
       setCheckInError(true);
+      return false;
     }
   }
 
@@ -279,19 +283,17 @@ export function Meals({ analysis }: { analysis: EligibleResult }) {
             {SLOT_LABEL[meal.slot]} <span className="kcal">{meal.kcal} kcal</span>
           </h2>
           <p className="meal-name">{meal.name}</p>
-          {isToday && (
-            <label>
-              <input
-                type="checkbox"
-                checked={Boolean(checkIns[`${today}:${meal.slot}`])}
-                onChange={(event) => checkIn(meal.slot, event.target.checked ? meal.name : null)}
-              />
-              {checkIns[`${today}:${meal.slot}`]
-                ? ` Logged: ${checkIns[`${today}:${meal.slot}`]}`
-                : ` Mark ${SLOT_LABEL[meal.slot].toLowerCase()} as followed`}
-            </label>
+          {canLog && (
+            <MealLog
+              key={`${mealDate}:${meal.slot}`}
+              meal={meal}
+              entry={checkIns[`${mealDate}:${meal.slot}`]}
+              recent={Object.entries(checkIns).filter(([key]) => key !== `${mealDate}:${meal.slot}`)
+                .sort(([a], [b]) => b.localeCompare(a)).slice(0, 7).map(([, entry]) => entry)}
+              save={(entry) => checkIn(mealDate, meal.slot, entry)}
+            />
           )}
-          {start + day >= todayNumber && (!isToday || !checkIns[`${today}:${meal.slot}`]) && (
+          {start + day >= todayNumber && !checkIns[`${mealDate}:${meal.slot}`] && (
             <button type="button" className="secondary" onClick={() => swap(meal.slot)}>
               Swap {SLOT_LABEL[meal.slot].toLowerCase()}
             </button>
@@ -322,5 +324,86 @@ export function Meals({ analysis }: { analysis: EligibleResult }) {
         of oil used and your portion sizes.
       </p>
     </>
+  );
+}
+
+function MealLog({ meal, entry, recent, save }: {
+  meal: PlannedMeal;
+  entry?: MealCheckIn;
+  recent: MealCheckIn[];
+  save: (entry: MealCheckIn | null) => boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [mode, setMode] = useState<'portion' | 'other'>('portion');
+  const [multiplier, setMultiplier] = useState('1');
+  const [name, setName] = useState('');
+  const [portion, setPortion] = useState('');
+  const label = SLOT_LABEL[meal.slot].toLowerCase();
+
+  return (
+    <div>
+      {entry ? (
+        <p>Logged: {entry.name}{entry.portion ? ` · ${entry.portion}` : ''}{entry.kcal != null ? ` · about ${entry.kcal} kcal` : ''}</p>
+      ) : (
+        <button type="button" className="secondary" onClick={() => save({ name: meal.name, portion: 'Planned portion', kcal: meal.kcal })}>
+          Log planned {label}
+        </button>
+      )}
+      <button type="button" className="secondary" aria-expanded={editing} onClick={() => {
+        if (!editing) {
+          const planned = !entry || entry.name === meal.name;
+          const ratio = entry?.portion?.match(/^([0-9.]+) × planned portion$/)?.[1];
+          setMode(planned ? 'portion' : 'other');
+          setMultiplier(ratio ?? '1');
+          setName(entry?.name ?? '');
+          setPortion(entry?.portion ?? '');
+        }
+        setEditing(!editing);
+      }}>
+        {editing ? 'Close meal editor' : entry ? `Edit logged ${label}` : `Log a different ${label}`}
+      </button>
+      {editing && (
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          const logged = mode === 'portion'
+            ? { name: meal.name, portion: `${multiplier} × planned portion`, kcal: Math.round(meal.kcal * Number(multiplier)) }
+            : { name: name.trim(), portion: portion.trim() || undefined };
+          if (logged.name && save(logged)) setEditing(false);
+        }}>
+          <label>What did you eat?
+            <select value={mode} onChange={(event) => setMode(event.target.value === 'other' ? 'other' : 'portion')}>
+              <option value="portion">Planned meal, different portion</option>
+              <option value="other">A different dish</option>
+            </select>
+          </label>
+          {mode === 'portion' ? (
+            <label>Portion of planned meal
+              <select value={multiplier} onChange={(event) => setMultiplier(event.target.value)}>
+                {['0.25', '0.5', '0.75', '1', '1.5', '2'].map((value) => <option key={value} value={value}>{value} ×</option>)}
+              </select>
+            </label>
+          ) : (
+            <>
+              <label>Dish name<input value={name} maxLength={100} required onChange={(event) => setName(event.target.value)} /></label>
+              <label>Portion (optional)<input value={portion} maxLength={60} onChange={(event) => setPortion(event.target.value)} placeholder="e.g. one bowl" /></label>
+            </>
+          )}
+          <button type="submit" className="secondary">Save {label}</button>
+          {entry && <button type="button" className="secondary" onClick={() => { if (save(null)) setEditing(false); }}>Remove meal log</button>}
+          {recent.length > 0 && (
+            <label>Log a recent meal again
+              <select value="" onChange={(event) => {
+                if (!event.target.value) return;
+                const selected = recent[Number(event.target.value)];
+                if (selected && save(selected)) setEditing(false);
+              }}>
+                <option value="">Choose a recent meal</option>
+                {recent.map((item, index) => <option key={index} value={index}>{item.name}{item.portion ? ` · ${item.portion}` : ''}</option>)}
+              </select>
+            </label>
+          )}
+        </form>
+      )}
+    </div>
   );
 }

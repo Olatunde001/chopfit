@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   planWorkoutWeek,
+  dayNumber,
   type EligibleResult,
   type PlannedSession,
   type WorkoutLevel,
@@ -40,13 +41,31 @@ export function loadSettings(): Settings {
   return DEFAULT_SETTINGS;
 }
 
-export function loadDone(): Set<string> {
+type WorkoutLog = { key: string; date: string; sessionId: string; name: string };
+
+export function loadDone(): Map<string, WorkoutLog | null> {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(DONE_KEY) ?? '[]');
-    return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : []);
+    const entries = new Map<string, WorkoutLog | null>();
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        if (typeof item === 'string') entries.set(item, null);
+        else if (item && typeof item.key === 'string' && typeof item.name === 'string') entries.set(item.key, item);
+      }
+    }
+    return entries;
   } catch {
-    return new Set();
+    return new Map();
   }
+}
+
+export function completedThisWeek(done: ReturnType<typeof loadDone>, weekStart: string, todayIndex: number) {
+  return WEEKDAYS.slice(0, todayIndex + 1).flatMap((weekday, index) => {
+    const key = `${weekStart}:${index}`;
+    if (!done.has(key)) return [];
+    const date = new Date((dayNumber(weekStart) + index) * 86_400_000).toISOString().slice(0, 10);
+    return [done.get(key) ?? { key, date, name: `${weekday} session`, sessionId: '' }];
+  });
 }
 
 function saveJson(key: string, value: unknown): void {
@@ -88,17 +107,22 @@ export function Workouts({ analysis, weightKg }: { analysis: EligibleResult; wei
     saveJson(SETTINGS_KEY, next);
   }
 
-  function toggle(dayIndex: number) {
+  function toggle(dayIndex: number, session: PlannedSession) {
     const key = `${weekStart}:${dayIndex}`;
-    const next = new Set(done);
+    const next = new Map(done);
     if (next.has(key)) next.delete(key);
-    else next.add(key);
+    else next.set(key, {
+      key,
+      date: new Date((dayNumber(weekStart) + dayIndex) * 86_400_000).toISOString().slice(0, 10),
+      sessionId: session.sessionId,
+      name: session.name,
+    });
     setDone(next);
-    saveJson(DONE_KEY, [...next]);
+    saveJson(DONE_KEY, [...next].map(([key, entry]) => entry ?? key));
   }
 
   const sessionDays = week.days.map((d, i) => ({ d, i })).filter((x): x is { d: PlannedSession; i: number } => x.d !== null);
-  const completed = sessionDays.filter(({ i }) => done.has(`${weekStart}:${i}`)).length;
+  const completed = completedThisWeek(done, weekStart, todayIndex).length;
   const { summary } = week;
 
   return (
@@ -201,8 +225,10 @@ export function Workouts({ analysis, weightKg }: { analysis: EligibleResult; wei
                   ))}
                 </ul>
                 <label className="check">
-                  <input type="checkbox" checked={done.has(key)} onChange={() => toggle(i)} />
-                  <span>Mark {WEEKDAYS[i]}'s session as done</span>
+                  <input type="checkbox" disabled={i > todayIndex} checked={done.has(key)} onChange={() => toggle(i, session)} />
+                  <span>{done.get(key)?.sessionId !== session.sessionId && done.get(key)
+                    ? `Logged: ${done.get(key)?.name}`
+                    : `Mark ${WEEKDAYS[i]}'s session as done`}</span>
                 </label>
               </>
             )}
