@@ -15,6 +15,7 @@ import { CalorieRing } from './diagrams.tsx';
 import { Icon, type IconName } from './icons.tsx';
 
 const OIL_KEY = 'fitplan.oil.v1';
+const TICK_KEY = 'fitplan.shopping.ticked.v1';
 
 function loadOil(): OilLevel {
   try {
