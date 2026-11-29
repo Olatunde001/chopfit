@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
+import { Icon } from './icons.tsx';
 
 /**
  * Hero artwork: an enamel pot with steam, a plate of jollof rice and plantain, and a dumbbell.
- * It sits on a fixed indigo ground, so it uses fixed colours instead of theme tokens.
+ * It sits on a solid plum ground, so it uses fixed colours instead of theme tokens.
  */
 export function HeroArt() {
   return (
@@ -127,6 +128,15 @@ const SCENES: Record<SceneKind, () => ReactNode> = {
   workouts: SceneWorkouts,
   progress: SceneProgress,
 };
+
+export function TabIllustration({ tab }: { tab: SceneKind | 'plan' | 'profile' }) {
+  const Scene = tab === 'plan' || tab === 'profile' ? null : SCENES[tab];
+  return (
+    <span aria-hidden="true" className={`tab-illustration tab-illustration-${tab}`}>
+      {Scene ? <Scene /> : <Icon name={tab === 'plan' ? 'target' : 'user'} size={24} />}
+    </span>
+  );
+}
 
 export function EmptyState({ kind, title, children, action }: { kind: SceneKind; title: string; children: ReactNode; action?: ReactNode }) {
   const Scene = SCENES[kind];

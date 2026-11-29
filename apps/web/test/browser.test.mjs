@@ -37,7 +37,12 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
       session: { token: 'test-session', expiresAt: '2099-01-01T00:00:00.000Z' },
       user: { id: 'test-user', email: 'ada@example.test', name: 'Ada Okafor' },
     };
-    await accountPage.route('**/api/account?config=1', (route) => route.fulfill({ json: { authUrl: '/mock-auth' } }));
+    let finishStartup;
+    const boot = new Promise((resolve) => { finishStartup = resolve; });
+    await accountPage.route('**/api/account?config=1', async (route) => {
+      await boot;
+      return route.fulfill({ json: { authUrl: '/mock-auth' } });
+    });
     await accountPage.route('**/mock-auth/**', (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith('/sign-in/email')) {
@@ -90,6 +95,10 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
       return route.fulfill({ json: { items: [{ name: 'Jollof rice', foodId: 'jollof_rice', gramsLow: 100, gramsHigh: 200 }] } });
     });
     await accountPage.goto(origin);
+    await accountPage.getByRole('status').filter({ hasText: 'Getting things ready…' }).waitFor();
+    assert.equal(await accountPage.locator('.startup-lid').evaluate((lid) => getComputedStyle(lid).animationName), 'startup-lid');
+    finishStartup();
+    await accountPage.locator('.startup').waitFor({ state: 'hidden' });
     await accountPage.getByRole('button', { name: 'Sign in', exact: true }).click();
     await accountPage.getByRole('textbox', { name: 'Email' }).fill('ada@example.test');
     await accountPage.getByLabel('Password').fill('test-password');
@@ -173,7 +182,7 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     assert.deepEqual(snapshot.data, {});
     await accountPage.close();
 
-    const page = await browser.newPage({ timezoneId: 'UTC', viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ timezoneId: 'UTC', viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(5000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -184,6 +193,8 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     const openTab = (name) => page.getByRole('tab', { name }).click();
     for (const tab of ['Meals', 'Workouts', 'Progress']) {
       await openTab(tab);
+      const illustration = page.locator(`.tab-illustration-${tab.toLowerCase()} svg`);
+      assert.equal(await illustration.evaluate((svg) => getComputedStyle(svg).animationName), 'none');
       await page.getByRole('button', { name: 'Set up my plan' }).click();
       assert.equal(await page.getByRole('tab', { name: 'Plan' }).getAttribute('aria-selected'), 'true');
     }

@@ -277,7 +277,7 @@ export function AccountApp() {
     }
   }
 
-  if (loading) return <div className="app" role="status">Loading ChopFit…</div>;
+  if (loading) return null;
 
   function enterGuest() {
     try {

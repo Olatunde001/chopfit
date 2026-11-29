@@ -9,7 +9,7 @@ import {
   type AnalysisResult,
   type Sex,
 } from '@mealprep/core';
-import { EmptyState } from './art.tsx';
+import { EmptyState, TabIllustration } from './art.tsx';
 import { BmiScale, EnergyBars, WeightRange } from './diagrams.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { Feedback } from './Feedback.tsx';
@@ -228,7 +228,10 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
   return (
     <div className="app">
       <header className="app-top">
-        <h1>ChopFit</h1>
+        <div className="app-top-brand">
+          <TabIllustration key={tab} tab={tab} />
+          <h1>ChopFit</h1>
+        </div>
         {onSignIn
           ? <button type="button" className="app-top-action" onClick={onSignIn}>Sign in</button>
           : <button type="button" className="app-top-action" onClick={() => goTo('profile')}><Icon name="user" size={19} /> Profile</button>}
