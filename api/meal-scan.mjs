@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import { authUrl, neonCookies, providerHeaders, requestOrigin } from '../server/neon-auth.mjs';
 
@@ -60,8 +60,16 @@ export function scanConfigured() {
   return Boolean(authUrl && process.env.DATABASE_URL && process.env.GEMINI_API_KEY);
 }
 
+class ScanFailure extends Error {
+  constructor(code, message, providerStatus) {
+    super(message);
+    this.code = code;
+    this.providerStatus = providerStatus;
+  }
+}
+
 export async function requestMealCandidates(image, foods) {
-  const model = process.env.GEMINI_MEAL_SCAN_MODEL || 'gemini-3.8-flash';
+  const model = process.env.GEMINI_MEAL_SCAN_MODEL || 'gemini-3.1-flash-lite';
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY, 'Content-Type': 'application/json' },
@@ -74,23 +82,35 @@ export async function requestMealCandidates(image, foods) {
       generationConfig: {
         responseMimeType: 'application/json',
         responseJsonSchema: schema,
-        maxOutputTokens: 2048,
+        maxOutputTokens: 4096,
       },
     }),
     redirect: 'error',
-    signal: AbortSignal.timeout(18000),
+    signal: AbortSignal.timeout(26000),
   });
   if (!response.ok) {
-    console.warn('Gemini meal scan request failed', response.status);
-    throw new Error('Gemini did not return a meal estimate.');
+    const status = response.status;
+    const config = status === 401 || status === 403 || status === 404;
+    throw new ScanFailure(
+      status === 429 ? 'GEMINI_QUOTA' : config ? 'GEMINI_ACCESS' : 'GEMINI_REQUEST',
+      status === 429 ? 'Google Gemini has reached its API limit. Try again later.'
+        : config ? 'Google Gemini declined access. The scanner’s API settings need to be checked.'
+          : 'Google Gemini could not analyse this photo. Try a clearer photo or log it manually.',
+      status,
+    );
   }
   const result = await response.json();
   const candidate = result.candidates?.[0];
   const text = candidate?.content?.parts?.filter((part) => !part.thought && typeof part.text === 'string').map((part) => part.text).join('');
-  if (!text || (candidate.finishReason && candidate.finishReason !== 'STOP')) {
-    throw new Error('Gemini did not complete the estimate.');
+  if (candidate?.finishReason === 'SAFETY' || result.promptFeedback?.blockReason) {
+    throw new ScanFailure('GEMINI_PHOTO_BLOCKED', 'Google Gemini could not process this photo. Try another photo.');
   }
-  return JSON.parse(text)?.items;
+  if (!text || (candidate.finishReason && candidate.finishReason !== 'STOP')) {
+    throw new ScanFailure('GEMINI_INCOMPLETE', 'Google Gemini did not finish the estimate. Try a closer photo with the food clearly visible.');
+  }
+  const items = JSON.parse(text)?.items;
+  if (!Array.isArray(items)) throw new ScanFailure('GEMINI_OUTPUT', 'Google Gemini returned an unreadable estimate. Please retry.');
+  return items;
 }
 
 export default async function handler(req, res) {
@@ -110,6 +130,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Choose a supported photo and try again.' });
   }
 
+  let stage = 'session';
   try {
     const session = await fetch(`${authUrl}/get-session`, {
       headers: providerHeaders(req), redirect: 'manual', signal: AbortSignal.timeout(8000),
@@ -117,6 +138,7 @@ export default async function handler(req, res) {
     if (!session.ok) return res.status(401).json({ error: 'Sign in again to scan a meal.' });
     const user = (await session.json())?.user;
     if (typeof user?.id !== 'string') return res.status(401).json({ error: 'Your session could not be verified. Refresh ChopFit or sign in again.' });
+    stage = 'verification';
     const sql = neon(process.env.DATABASE_URL);
     const [identity] = await sql`
       SELECT COALESCE(to_jsonb(account)->>'emailVerified', to_jsonb(account)->>'email_verified') AS verified
@@ -128,8 +150,10 @@ export default async function handler(req, res) {
       code: 'EMAIL_VERIFICATION_REQUIRED',
       error: 'Verify your account email before scanning. Your photo was not sent to Gemini.',
     });
+    stage = 'quota';
     if (!await reserveScan(user.id)) return res.status(429).json({ error: 'Today’s scan limit has been reached. You can still log meals manually.' });
 
+    stage = 'gemini';
     const candidates = await requestMealCandidates(image, foods);
     const catalogue = new Set(foods.map(({ id }) => id));
     const items = Array.isArray(candidates) ? candidates.slice(0, 8).flatMap((item) => {
@@ -139,7 +163,18 @@ export default async function handler(req, res) {
       return [{ name: item.name.trim().slice(0, 100), foodId: catalogue.has(item.foodId) ? item.foodId : '', gramsLow: item.gramsLow, gramsHigh: item.gramsHigh }];
     }) : [];
     return res.status(200).json({ items });
-  } catch {
-    return res.status(502).json({ error: 'The scanner is temporarily unavailable. You can still log the meal manually.' });
+  } catch (error) {
+    const reference = randomUUID().slice(0, 8);
+    const validCode = typeof error?.code === 'string' && /^[A-Z_0-9]{1,40}$/.test(error.code) ? error.code : undefined;
+    const timedOut = error?.name === 'TimeoutError';
+    console.warn('Meal scan failed', { reference, stage, code: validCode, providerStatus: error?.providerStatus, timedOut });
+    const message = error instanceof ScanFailure ? error.message
+      : stage === 'gemini' ? (timedOut ? 'Google Gemini took too long to respond. Try a closer photo.' : 'Could not read the Google Gemini estimate. Please retry.')
+        : stage === 'session' ? 'Could not check your sign-in. Refresh ChopFit and try again.'
+          : stage === 'verification' ? 'Could not check your email verification. Please retry.'
+            : 'Could not check your scan allowance. Please try again shortly.';
+    return res.status(error?.code === 'GEMINI_QUOTA' ? 429 : 502).json({
+      error: `${message} Reference: ${reference}`,
+    });
   }
 }
