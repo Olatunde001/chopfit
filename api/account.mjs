@@ -1,7 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
-import { authUrl, neonCookies, providerHeaders, requestOrigin } from '../server/neon-auth.mjs';
+import { authUrl, firstPartyCookie, neonCookies, providerHeaders, requestOrigin } from '../server/neon-auth.mjs';
 const databaseUrl = process.env.DATABASE_URL;
 const keys = authUrl && createRemoteJWKSet(new URL(process.env.NEON_AUTH_JWKS_URL || `${authUrl}/.well-known/jwks.json`));
 const fields = /^(?:fitplan\.(?:profile|weights|meal\.checkins|workout\.settings|workout\.done|oil|shopping\.ticked)\.v1|fitplan\.(?:menu\.v1|shopping\.ticked\.v1:fitplan\.menu\.v1):\d{4}-\d{2}-\d{2}:\d+:(?:light|regular))$/;
@@ -28,12 +28,12 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (!authUrl || !databaseUrl) return res.status(503).json({ error: 'Accounts are unavailable.' });
   if (req.method === 'GET' && req.query?.config === '1') return res.status(200).json({ authUrl: '/api/auth' });
-  if (req.method !== 'GET' && req.method !== 'PUT') return res.status(405).end();
+  if (req.method !== 'GET' && req.method !== 'PUT' && req.method !== 'DELETE') return res.status(405).end();
 
-  if (req.method === 'PUT' && req.headers.origin !== requestOrigin(req)) return res.status(403).end();
+  if (req.method !== 'GET' && req.headers.origin !== requestOrigin(req)) return res.status(403).end();
   let accountId;
   try {
-    let bearer = req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
+    let bearer = req.method === 'DELETE' ? undefined : req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
     if (!bearer && neonCookies(req.headers.cookie)) {
       const response = await fetch(`${authUrl}/token`, {
         headers: providerHeaders(req),
@@ -59,6 +59,58 @@ export default async function handler(req, res) {
     const [user] = await sql`SELECT id FROM neon_auth."user" WHERE id = ${accountId}`;
     if (!user) return res.status(401).end();
     await database();
+    if (req.method === 'DELETE') {
+      const { confirmation, password, expectedAccountId } = req.body ?? {};
+      if (expectedAccountId !== accountId) return res.status(409).json({ error: 'Your signed-in account changed. Reload before trying again.' });
+      if (confirmation !== 'DELETE' || typeof password !== 'string' || !password || password.length > 1024) {
+        return res.status(400).json({ error: 'Enter your password and type DELETE to confirm.' });
+      }
+      // Install the cascade before asking Neon Auth to delete the user. Both records are then
+      // removed in the same database transaction, including writes from other signed-in devices.
+      await sql`DO $$
+        DECLARE auth_id_type text;
+        BEGIN
+          PERFORM pg_advisory_xact_lock(hashtext('chopfit.account_data.auth_cascade'));
+          IF NOT EXISTS (
+            SELECT 1 FROM pg_constraint
+            WHERE conrelid = 'chopfit.account_data'::regclass AND conname = 'account_data_auth_user'
+          ) THEN
+            SELECT format_type(atttypid, atttypmod) INTO STRICT auth_id_type
+              FROM pg_attribute WHERE attrelid = 'neon_auth."user"'::regclass AND attname = 'id';
+            IF auth_id_type = 'text' THEN
+              ALTER TABLE chopfit.account_data ADD CONSTRAINT account_data_auth_user
+                FOREIGN KEY (account_id) REFERENCES neon_auth."user"(id) ON DELETE CASCADE NOT VALID;
+            ELSIF auth_id_type = 'uuid' THEN
+              ALTER TABLE chopfit.account_data ADD COLUMN auth_user_id uuid
+                GENERATED ALWAYS AS (account_id::uuid) STORED;
+              ALTER TABLE chopfit.account_data ADD CONSTRAINT account_data_auth_user
+                FOREIGN KEY (auth_user_id) REFERENCES neon_auth."user"(id) ON DELETE CASCADE NOT VALID;
+            ELSE
+              RAISE EXCEPTION 'Unsupported auth ID type';
+            END IF;
+          END IF;
+        END $$`;
+      const response = await fetch(`${authUrl}/delete-user`, {
+        method: 'POST',
+        headers: { ...providerHeaders(req), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(10000),
+      });
+      const [remainingUser] = await sql`SELECT id FROM neon_auth."user" WHERE id = ${accountId}`;
+      if (remainingUser) {
+        if (response.status === 404) return res.status(503).json({ error: 'Account deletion is unavailable. Your account data is still saved.' });
+        if (response.status === 400 || response.status === 401 || response.status === 403) {
+          return res.status(400).json({ error: 'We could not confirm deletion. Check your password and try again.' });
+        }
+        return res.status(503).json({ error: 'Neon did not complete deletion. Your account data is still saved.' });
+      }
+      const [remainingData] = await sql`SELECT account_id FROM chopfit.account_data WHERE account_id = ${accountId}`;
+      if (remainingData) throw new Error('Deleted auth user still has account data');
+      const cookies = response.headers.getSetCookie().map(firstPartyCookie).filter(Boolean);
+      if (cookies.length) res.setHeader('Set-Cookie', cookies);
+      return res.status(204).end();
+    }
     if (req.method === 'GET') {
       const [record] = await sql`SELECT data, revision FROM chopfit.account_data WHERE account_id = ${accountId}`;
       return res.status(200).json(record ?? { data: {}, revision: 0 });

@@ -58,7 +58,15 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
       return route.fulfill({ json: signedIn ? session : null });
     });
     let snapshot = { revision: 0, data: {} };
+    let deletionRequests = 0;
     await accountPage.route('**/api/account', (route) => {
+      if (route.request().method() === 'DELETE') {
+        deletionRequests += 1;
+        assert.deepEqual(route.request().postDataJSON(), { confirmation: 'DELETE', password: 'test-password', expectedAccountId: 'test-user' });
+        signedIn = false;
+        snapshot = { revision: 0, data: {} };
+        return route.fulfill({ status: 204 });
+      }
       if (route.request().method() === 'PUT') {
         const next = route.request().postDataJSON();
         assert.equal(next.revision, snapshot.revision);
@@ -98,8 +106,19 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await accountPage.reload();
     await accountPage.getByRole('heading', { name: 'Your goal is 72 kg' }).waitFor();
     await accountPage.getByRole('tab', { name: 'Profile' }).click();
-    await accountPage.getByRole('button', { name: 'Sign out' }).click();
+    await accountPage.getByRole('button', { name: 'Delete account and data' }).click();
+    await accountPage.getByRole('heading', { name: 'Permanently delete your account?' }).waitFor();
+    assert.equal(await accountPage.getByRole('button', { name: 'Permanently delete account', exact: true }).isDisabled(), true);
+    await accountPage.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.equal(deletionRequests, 0);
+    await accountPage.getByRole('button', { name: 'Delete account and data' }).click();
+    await accountPage.getByLabel('Current password').fill('test-password');
+    await accountPage.getByLabel('Type DELETE to confirm').fill('DELETE');
+    await accountPage.getByRole('button', { name: 'Permanently delete account', exact: true }).click();
     await accountPage.getByRole('heading', { name: 'Welcome to ChopFit' }).waitFor();
+    await accountPage.getByText('Your account and saved account data were deleted.', { exact: true }).waitFor();
+    assert.equal(deletionRequests, 1);
+    assert.deepEqual(snapshot.data, {});
     await accountPage.close();
 
     const page = await browser.newPage({ timezoneId: 'UTC', viewport: { width: 390, height: 844 } });

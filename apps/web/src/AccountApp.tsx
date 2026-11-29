@@ -41,6 +41,9 @@ export function AccountApp() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmDeletion, setConfirmDeletion] = useState(false);
+  const [deletePhrase, setDeletePhrase] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
   const [signup, setSignup] = useState(false);
   const [verificationEmail, setVerificationEmail] = useState('');
   const [code, setCode] = useState('');
@@ -205,6 +208,7 @@ export function AccountApp() {
       if (result.error) throw new Error('Could not sign out. Please try again.');
       useAccountData(null);
       setUser(undefined);
+      cancelDeletion();
       setScreen('welcome');
       try {
         sessionStorage.removeItem(GUEST_SESSION_KEY);
@@ -216,6 +220,47 @@ export function AccountApp() {
       window.scrollTo(0, 0);
     } catch {
       setNote('Could not sign out. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function cancelDeletion() {
+    setConfirmDeletion(false);
+    setDeletePhrase('');
+    setDeletePassword('');
+  }
+
+  async function deleteAccount(event: FormEvent) {
+    event.preventDefault();
+    if (!user || busy || deletePhrase !== 'DELETE' || !deletePassword) return;
+    setBusy(true);
+    setNote('');
+    const state = sync.current;
+    window.clearTimeout(state.timer);
+    try {
+      await state.pending;
+      const response = await fetch('/api/account', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirmation: deletePhrase, password: deletePassword, expectedAccountId: user.id }),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error ?? 'Could not delete your account. Please sign in again and retry.');
+      }
+      window.clearTimeout(state.timer);
+      state.dirty = false;
+      useAccountData(null);
+      cancelDeletion();
+      setUser(undefined);
+      setOfferImport(false);
+      setScreen('welcome');
+      setNote('Your account and saved account data were deleted.');
+      window.scrollTo(0, 0);
+    } catch (error) {
+      setDeletePassword('');
+      setNote(error instanceof Error ? error.message : 'Could not delete your account.');
     } finally {
       setBusy(false);
     }
@@ -266,6 +311,25 @@ export function AccountApp() {
           )}
           <button type="button" className="secondary" disabled={busy} onClick={() => void save(client, user.id)}>Sync now</button>
           <button type="button" className="secondary" disabled={busy} onClick={() => void signOut()}>Sign out</button>
+          <div className="account-deletion">
+            {confirmDeletion ? (
+              <form onSubmit={deleteAccount} aria-labelledby="delete-account-heading">
+                <h3 id="delete-account-heading">Permanently delete your account?</h3>
+                <p>This permanently deletes your sign-in and saved account data, including your plan, meals, workouts, and weigh-ins. You cannot undo this.</p>
+                <p>Copies you downloaded and separate guest data stay on your device.</p>
+                <label>Current password<input type="password" autoComplete="current-password" required maxLength={1024} disabled={busy} value={deletePassword} onChange={(event) => setDeletePassword(event.target.value)} /></label>
+                <label>Type DELETE to confirm<input autoComplete="off" autoCapitalize="characters" required disabled={busy} value={deletePhrase} onChange={(event) => setDeletePhrase(event.target.value)} /></label>
+                <button className="danger-button" type="submit" disabled={busy || deletePhrase !== 'DELETE' || !deletePassword}>
+                  {busy ? 'Deleting…' : 'Permanently delete account'}
+                </button>
+                <button className="secondary" type="button" disabled={busy} onClick={cancelDeletion}>Cancel</button>
+              </form>
+            ) : (
+              <button className="danger-button" type="button" disabled={busy} onClick={() => { setNote(''); setConfirmDeletion(true); }}>
+                Delete account and data
+              </button>
+            )}
+          </div>
         </>
       ) : verificationEmail ? (
         <form onSubmit={verifyEmail}>
