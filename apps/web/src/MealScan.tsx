@@ -123,7 +123,7 @@ export function MealScan({ save, hasMeal }: {
           setMessage('');
           setError('');
         }} /></label>
-        <p className="hint">Your photo is sent to OpenAI when you tap Analyse photo. ChopFit saves the meal estimate only after you review it.</p>
+        <p className="hint">Your photo is sent to Google Gemini when you tap Analyse photo. ChopFit saves the meal estimate only after you review it.</p>
         <button className="secondary" type="submit" disabled={!file || busy}>{busy ? 'Analysing photo…' : 'Analyse photo'}</button>
       </form>
       {items && (
