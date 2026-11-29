@@ -267,7 +267,7 @@ export function AccountApp() {
         </>
       ) : verificationEmail ? (
         <form onSubmit={verifyEmail}>
-          <p>Enter the code sent to <strong>{verificationEmail}</strong>. If you received a verification link, use the link and then sign in.</p>
+          <p>Enter the verification code for <strong>{verificationEmail}</strong>. If you received a verification link, use the link and then sign in.</p>
           <label>Verification code<input value={code} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]+" required onChange={(event) => setCode(event.target.value)} /></label>
           <button className="primary" disabled={busy}>Verify email</button>
           <button className="secondary" type="button" disabled={busy} onClick={() => void resendCode()}>Resend code</button>
