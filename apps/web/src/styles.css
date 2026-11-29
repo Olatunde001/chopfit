@@ -1,19 +1,16 @@
-/* ChopFit design system
-   Direction: adire indigo carries the identity (hero, diagrams, charts); palm-oil orange is reserved for actions.
-   Motion: pages slide in the direction you navigate, and each data diagram animates in once.
-   Type: Bricolage Grotesque for headings and numbers, Figtree for body text, both with system fallbacks. */
+/* Cream surfaces, forest green actions and warm accents for food categories. */
 :root {
-  --bg: #f4f5fb;
+  --bg: #f7f4ec;
   --surface: #ffffff;
-  --text: #1a1e3c;
-  --muted: #5d6384;
-  --border: #dde0ee;
-  --brand: #c2410c;
+  --text: #242c24;
+  --muted: #526052;
+  --border: #d9dfd2;
+  --brand: #256347;
   --brand-contrast: #ffffff;
-  --indigo: #3a47a6;
-  --indigo-soft: #e6e9f8;
-  --hero-a: #1b2158;
-  --hero-b: #303da3;
+  --indigo: #2f644c;
+  --indigo-soft: #e4eee4;
+  --hero-a: #203e32;
+  --hero-b: #203e32;
   --ok: #2f7d46;
   --sun: #c98a06;
   --jollof: #d4501a;
@@ -22,27 +19,27 @@
   --warn-border: #f0cf7a;
   --err: #b42318;
   --radius: 16px;
-  --shadow: 0 12px 26px -20px rgba(27, 33, 88, 0.55);
+  --shadow: 0 12px 26px -20px rgba(32, 62, 50, 0.24);
   --font-display: 'Bricolage Grotesque', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
   --font-body: 'Figtree', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0e1124;
-    --surface: #171b36;
-    --text: #e8eaf8;
-    --muted: #9aa1c8;
-    --border: #2a3060;
-    --brand: #fb8a4c;
-    --brand-contrast: #2a1203;
-    --indigo: #93a3f5;
-    --indigo-soft: #232a5c;
-    --hero-a: #141a47;
-    --hero-b: #243088;
+    --bg: #151c17;
+    --surface: #1e2921;
+    --text: #eef4ea;
+    --muted: #b5c4b6;
+    --border: #394a3f;
+    --brand: #91cda6;
+    --brand-contrast: #14291d;
+    --indigo: #a3d3b1;
+    --indigo-soft: #2d4033;
+    --hero-a: #203e32;
+    --hero-b: #203e32;
     --ok: #5fc27a;
     --sun: #fbbf24;
-    --jollof: #fb8a4c;
+    --jollof: #91cda6;
     --leaf: #5fc27a;
     --warn-bg: #2b2411;
     --warn-border: #6b5a1f;
@@ -53,20 +50,20 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #0e1124;
-  --surface: #171b36;
-  --text: #e8eaf8;
-  --muted: #9aa1c8;
-  --border: #2a3060;
-  --brand: #fb8a4c;
-  --brand-contrast: #2a1203;
-  --indigo: #93a3f5;
-  --indigo-soft: #232a5c;
-  --hero-a: #141a47;
-  --hero-b: #243088;
+  --bg: #151c17;
+  --surface: #1e2921;
+  --text: #eef4ea;
+  --muted: #b5c4b6;
+  --border: #394a3f;
+  --brand: #91cda6;
+  --brand-contrast: #14291d;
+  --indigo: #a3d3b1;
+  --indigo-soft: #2d4033;
+  --hero-a: #203e32;
+  --hero-b: #203e32;
   --ok: #5fc27a;
   --sun: #fbbf24;
-  --jollof: #fb8a4c;
+  --jollof: #91cda6;
   --leaf: #5fc27a;
   --warn-bg: #2b2411;
   --warn-border: #6b5a1f;
@@ -252,9 +249,9 @@ h1, h2, .stat .value { font-family: var(--font-display); }
 /* Hero */
 .hero {
   position: relative; isolation: isolate; overflow: hidden;
-  min-height: 178px; margin-bottom: 20px; padding: 22px 20px;
-  border-radius: 24px; color: #fff;
-  background: linear-gradient(135deg, var(--hero-a), var(--hero-b));
+  margin-bottom: 16px; padding: 20px;
+  border-radius: 16px; color: #fff;
+  background: var(--hero-a);
 }
 .hero-pattern { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
 .hero-art { position: absolute; right: 0; bottom: 0; height: 112px; width: auto; pointer-events: none; }
@@ -481,3 +478,8 @@ button.primary:disabled { opacity: 0.6; cursor: wait; }
 
 .hero p { max-width: 12.5rem; }
 .hero { min-height: 196px; }
+
+.hero-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.hero-top a { color: #fff; padding: 8px 0; text-underline-offset: 3px; }
+[role="tabpanel"], #plan-results, #your-data { scroll-margin-top: 12px; }
+.next-actions button, .empty button { max-width: 100%; }

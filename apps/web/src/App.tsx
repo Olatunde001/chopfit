@@ -6,11 +6,12 @@ import {
   type AnalysisResult,
   type Sex,
 } from '@mealprep/core';
-import { EmptyState, HeroArt } from './art.tsx';
+import { EmptyState } from './art.tsx';
 import { BmiScale, EnergyBars, WeightRange } from './diagrams.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { Feedback } from './Feedback.tsx';
 import { Meals } from './Meals.tsx';
+import { GuestData } from './GuestData.tsx';
 import { Progress } from './Progress.tsx';
 import { localDate } from './mealCheckIns.ts';
 import { Workouts } from './Workouts.tsx';
@@ -108,6 +109,11 @@ export function App() {
   function goTo(next: Tab) {
     setDir(TABS.indexOf(next) >= TABS.indexOf(tab) ? 'forward' : 'back');
     setTab(next);
+    requestAnimationFrame(() => {
+      const panel = document.getElementById(`panel-${next}`);
+      panel?.focus({ preventScroll: true });
+      panel?.scrollIntoView({ block: 'start' });
+    });
   }
   // The details the current plan was generated from; set on first load if valid, and on each successful submit.
   const [saved, setSaved] = useState<FormState | null>(() => {
@@ -151,6 +157,11 @@ export function App() {
       const next = { ...form, planStartedOn: (sameGoal && saved?.planStartedOn) || localDate() };
       saveForm(next);
       setSaved(next);
+      requestAnimationFrame(() => {
+        const summary = document.getElementById('plan-results');
+        summary?.focus({ preventScroll: true });
+        summary?.scrollIntoView({ block: 'start' });
+      });
     } catch (err) {
       setResult(null);
       setError(err instanceof ValidationError ? err.message : 'Something went wrong. Please check your entries.');
@@ -160,18 +171,21 @@ export function App() {
   return (
     <div className="app">
       <header className="hero">
-        <HeroArt />
-        <span className="beta-pill">Beta</span>
-        <h1>ChopFit</h1>
+        <div className="hero-top">
+          <h1>ChopFit</h1>
+          <a href="#your-data">Your data</a>
+        </div>
         <p>Nigerian meals and workouts, built around your goal.</p>
       </header>
 
       <main className="panels" data-dir={dir}>
       {tab === 'meals' && (
-        <div role="tabpanel" id="panel-meals" aria-labelledby="tab-meals">
+        <div role="tabpanel" tabIndex={-1} id="panel-meals" aria-labelledby="tab-meals">
           {!savedAnalysis ? (
-            <EmptyState kind="meals" title="Set up your plan first">
-              Enter your details on the Plan tab and ChopFit will size every meal to your daily calorie target.
+            <EmptyState kind="meals" title="Build your meal plan" action={(
+              <button className="primary" type="button" onClick={() => goTo('plan')}>Set up my plan</button>
+            )}>
+              Get a weekly menu and a shopping list for your goal.
             </EmptyState>
           ) : !savedAnalysis.eligible ? (
             <Results result={savedAnalysis} />
@@ -182,10 +196,12 @@ export function App() {
       )}
 
       {tab === 'workouts' && (
-        <div role="tabpanel" id="panel-workouts" aria-labelledby="tab-workouts">
+        <div role="tabpanel" tabIndex={-1} id="panel-workouts" aria-labelledby="tab-workouts">
           {!savedAnalysis ? (
-            <EmptyState kind="workouts" title="Set up your plan first">
-              Enter your details on the Plan tab and your workouts will match your goal and body weight.
+            <EmptyState kind="workouts" title="Build your workout plan" action={(
+              <button className="primary" type="button" onClick={() => goTo('plan')}>Set up my plan</button>
+            )}>
+              Get a weekly routine for home or the gym.
             </EmptyState>
           ) : !savedAnalysis.eligible ? (
             <Results result={savedAnalysis} />
@@ -196,10 +212,12 @@ export function App() {
       )}
 
       {tab === 'progress' && (
-        <div role="tabpanel" id="panel-progress" aria-labelledby="tab-progress">
+        <div role="tabpanel" tabIndex={-1} id="panel-progress" aria-labelledby="tab-progress">
           {!savedAnalysis ? (
-            <EmptyState kind="progress" title="Set up your plan first">
-              Enter your details on the Plan tab so your progress can be measured against a target.
+            <EmptyState kind="progress" title="Start tracking progress" action={(
+              <button className="primary" type="button" onClick={() => goTo('plan')}>Set up my plan</button>
+            )}>
+              Set a goal to track meals, workouts, and weigh-ins.
             </EmptyState>
           ) : !savedAnalysis.eligible ? (
             <Results result={savedAnalysis} />
@@ -209,7 +227,7 @@ export function App() {
         </div>
       )}
 
-      <div role="tabpanel" id="panel-plan" aria-labelledby="tab-plan" hidden={tab !== 'plan'}>
+      <div role="tabpanel" tabIndex={-1} id="panel-plan" aria-labelledby="tab-plan" hidden={tab !== 'plan'}>
       <form className="card" onSubmit={onSubmit} noValidate>
         <h2>Your details</h2>
         <div className="grid">
@@ -259,10 +277,23 @@ export function App() {
         <button className="primary" type="submit">Analyse my weight</button>
       </form>
 
-      {result && <Results result={result} weightKg={Number(saved?.weightKg)} />}
+      {(result || savedAnalysis) && (
+        <div id="plan-results" tabIndex={-1}>
+          <Results result={(result || savedAnalysis)!} weightKg={Number(saved?.weightKg)} />
+          {savedAnalysis?.eligible && (
+            <section className="card next-actions">
+              <h2>Put your plan into action</h2>
+              <button className="primary" type="button" onClick={() => goTo('meals')}>See my meals</button>
+              <button className="secondary" type="button" onClick={() => goTo('workouts')}>See my workouts</button>
+              <button className="secondary" type="button" onClick={() => goTo('progress')}>Log my progress</button>
+            </section>
+          )}
+        </div>
+      )}
       </div>
       </main>
 
+      <GuestData />
       <Account
         onSynced={(reload) => {
           if (reload) window.location.reload();

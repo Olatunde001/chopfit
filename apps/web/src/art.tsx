@@ -128,7 +128,7 @@ const SCENES: Record<SceneKind, () => ReactNode> = {
   progress: SceneProgress,
 };
 
-export function EmptyState({ kind, title, children }: { kind: SceneKind; title: string; children: ReactNode }) {
+export function EmptyState({ kind, title, children, action }: { kind: SceneKind; title: string; children: ReactNode; action?: ReactNode }) {
   const Scene = SCENES[kind];
   return (
     <section className="card empty">
@@ -137,6 +137,7 @@ export function EmptyState({ kind, title, children }: { kind: SceneKind; title: 
       </div>
       <h2>{title}</h2>
       <p>{children}</p>
+      {action}
     </section>
   );
 }

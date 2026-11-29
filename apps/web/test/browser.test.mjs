@@ -33,12 +33,17 @@ test('guest can log a meal and workout and review both after reload', async () =
     page.on('pageerror', (error) => errors.push(error.message));
     await page.clock.setFixedTime(new Date('2026-11-29T12:00:00Z'));
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    const openTab = (name) => page.getByRole('tab', { name }).click();
+    for (const tab of ['Meals', 'Workouts', 'Progress']) {
+      await openTab(tab);
+      await page.getByRole('button', { name: 'Set up my plan' }).click();
+      assert.equal(await page.getByRole('tab', { name: 'Plan' }).getAttribute('aria-selected'), 'true');
+    }
     for (const [field, value] of Object.entries({ age: '30', height: '170', weight: '75', target: '70' })) {
       await page.locator(`#${field}`).fill(value);
     }
     await page.getByRole('button', { name: 'Analyse my weight' }).click();
-    const openTab = (name) => page.getByRole('tab', { name }).click();
-    await openTab('Meals');
+    await page.getByRole('button', { name: 'See my meals' }).click();
     await page.getByRole('heading', { name: 'Your meal plan' }).waitFor();
     await page.getByRole('button', { name: 'Log planned breakfast' }).click();
     await page.getByRole('button', { name: 'Edit logged breakfast' }).click();
@@ -63,6 +68,15 @@ test('guest can log a meal and workout and review both after reload', async () =
     assert.equal(await page.getByText(/Beans and dodo · one bowl/).count(), 2);
     await page.getByText('Completed workouts this week', { exact: true }).click();
     assert.ok((await page.locator('#panel-progress details').last().innerText()).includes(workout));
+    await page.getByRole('link', { name: 'Your data' }).click();
+    const pendingDownload = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download my data' }).click();
+    const download = await pendingDownload;
+    const backup = JSON.parse(await readFile(await download.path(), 'utf8'));
+    assert.match(backup.data['fitplan.meal.checkins.v1'], /Beans and dodo/);
+    assert.ok(backup.data['fitplan.workout.done.v1']);
+    assert.ok(backup.data['fitplan.profile.v1']);
+    assert.equal(backup.data['fitplan.session.v1'], undefined);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
