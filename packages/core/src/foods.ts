@@ -89,6 +89,9 @@ const BASE_FOODS: readonly Food[] = [
   food('grilled_fish', 'Grilled fish', 'protein', 128, [['piece', 150]]),
   food('fried_fish', 'Fried fish', 'protein', 200, [['piece', 120]]),
   food('grilled_chicken', 'Grilled chicken', 'protein', 165, [['portion', 120]]),
+  food('lean_beef', 'Lean cooked beef', 'protein', 230, [['portion', 85]], 'estimate', 'Plain lean cooked beef; energy varies by cut and trimming.'),
+  food('roast_turkey', 'Roast turkey breast', 'protein', 147, [['portion', 100]], 'estimate', 'USDA FoodData Central 171496 proxy for skinless roasted breast; fried or skin-on turkey differs.'),
+  food('boiled_snail', 'Boiled snail', 'protein', 107, [['portion', 85]], 'estimate', 'FAO African land snail raw entry used as a proxy for plain cooked snail. Added oil or sauce is separate.'),
   food('suya', 'Suya (beef)', 'protein', 300, [['portion', 100]]),
   food('boiled_egg', 'Boiled egg', 'protein', 150, [['egg', 50]]),
 

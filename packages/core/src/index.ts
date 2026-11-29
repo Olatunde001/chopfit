@@ -48,6 +48,8 @@ export {
   planDay,
   planWeek,
   swapMeal,
+  PROTEIN_OPTIONS,
+  type ProteinChoice,
   TEMPLATES,
   type DayPlan,
   type MealSlot,

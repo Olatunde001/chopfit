@@ -5,6 +5,8 @@ import {
   buildShoppingList,
   getFood,
   planWeek,
+  PROTEIN_OPTIONS,
+  type ProteinChoice,
   swapMeal,
   dayNumber,
   type DayPlan,
@@ -133,7 +135,26 @@ function ShoppingList({ week, oil, storageKey }: { week: DayPlan[]; oil: OilLeve
   );
 }
 
-export function Meals({ analysis, onVerifyEmail }: { analysis: EligibleResult; onVerifyEmail?: () => void }) {
+export function ProteinPreference({ value, onChange }: { value: ProteinChoice; onChange: (choice: ProteinChoice) => void }) {
+  return (
+    <label className="protein-preference">
+      Protein with lunch and dinner
+      <select value={value} onChange={(event) => onChange(event.target.value as ProteinChoice)}>
+        {(Object.keys(PROTEIN_OPTIONS) as ProteinChoice[]).map((choice) => (
+          <option key={choice} value={choice}>{PROTEIN_OPTIONS[choice]}</option>
+        ))}
+      </select>
+      <span className="hint">This changes the side. Soups and stews may still contain meat or fish.</span>
+    </label>
+  );
+}
+
+export function Meals({ analysis, protein, onProteinChange, onVerifyEmail }: {
+  analysis: EligibleResult;
+  protein: ProteinChoice;
+  onProteinChange: (choice: ProteinChoice) => void;
+  onVerifyEmail?: () => void;
+}) {
   const target = analysis.plan.dailyCalorieTarget;
   const today = localDate();
   const todayNumber = dayNumber(today);
@@ -172,14 +193,14 @@ export function Meals({ analysis, onVerifyEmail }: { analysis: EligibleResult; o
     }
   }
 
-  const menuKey = `fitplan.menu.v1:${dateAt(start)}:${target}:${oil}`;
+  const menuKey = `fitplan.menu.v1:${dateAt(start)}:${target}:${oil}${protein === 'as_listed' ? '' : `:protein-${protein}`}`;
   const week = useMemo(() => {
     try {
-      return menus[menuKey] ?? loadMenu(menuKey) ?? planWeek(target, { seed: start, oilLevel: oil });
+      return menus[menuKey] ?? loadMenu(menuKey) ?? planWeek(target, { seed: start, oilLevel: oil, mainMealProtein: protein });
     } catch {
       return null;
     }
-  }, [menuKey, menus, start, target, oil]);
+  }, [menuKey, menus, start, target, oil, protein]);
 
   if (!week) {
     return (
@@ -194,7 +215,7 @@ export function Meals({ analysis, onVerifyEmail }: { analysis: EligibleResult; o
   const gap = plan.deviationKcal;
 
   function swap(slot: MealSlot) {
-    const replacement = swapMeal(plan, slot, oil);
+    const replacement = swapMeal(plan, slot, oil, protein);
     if (replacement === plan) return;
     const next = week!.map((entry, index) => index === day ? replacement : entry);
     try {
@@ -287,6 +308,7 @@ export function Meals({ analysis, onVerifyEmail }: { analysis: EligibleResult; o
             ? `Exactly on your ${plan.targetKcal} kcal target.`
             : `${Math.abs(gap)} kcal ${gap < 0 ? 'under' : 'over'} your ${plan.targetKcal} kcal target.`}
         </p>
+        <ProteinPreference value={protein} onChange={onProteinChange} />
         <div className="oilrow" role="group" aria-label="Cooking oil">
           <span id="oil-label">Cooking oil</span>
           {(['light', 'regular'] as const).map((level) => (

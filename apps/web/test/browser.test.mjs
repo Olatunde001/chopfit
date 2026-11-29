@@ -109,6 +109,7 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     }
     await accountPage.getByRole('button', { name: 'Continue' }).click();
     await accountPage.locator('#target').fill('72');
+    await accountPage.getByLabel(/Protein with lunch and dinner/).selectOption('turkey');
     await accountPage.getByRole('button', { name: 'Continue' }).click();
     await accountPage.getByLabel('Where you train').selectOption('gym');
     await accountPage.getByLabel('Days per week').selectOption('4');
@@ -117,6 +118,7 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await accountPage.getByText('Gym · beginner · 4 days per week').waitFor();
     await accountPage.getByText('Saved to your account.').waitFor();
     assert.equal(JSON.parse(snapshot.data['fitplan.profile.v1']).target, '72');
+    assert.equal(JSON.parse(snapshot.data['fitplan.profile.v1']).mainMealProtein, 'turkey');
     await accountPage.reload();
     const todayPlan = accountPage.locator('#today-plan');
     await todayPlan.getByRole('heading', { name: 'Today' }).waitFor();
@@ -126,6 +128,10 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await accountPage.getByRole('heading', { name: 'Your goal is 72 kg' }).waitFor();
     await accountPage.getByRole('tab', { name: 'Meals' }).click();
     const scanner = accountPage.locator('.meal-scan');
+    assert.equal(await accountPage.getByLabel(/Protein with lunch and dinner/).inputValue(), 'turkey');
+    assert.equal(await accountPage.locator('.meal-name').filter({ hasText: 'Roast turkey breast' }).count(), 2);
+    await accountPage.getByRole('button', { name: 'Shopping list', exact: true }).click();
+    await accountPage.locator('#meal-shopping').getByText('Turkey breast', { exact: true }).waitFor();
     const png = await accountPage.evaluate(() => document.createElement('canvas').toDataURL('image/png').split(',')[1]);
     await scanner.getByText('Scan a meal', { exact: true }).click();
     await scanner.getByLabel('Meal photo').setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });

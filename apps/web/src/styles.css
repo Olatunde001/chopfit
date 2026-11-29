@@ -536,3 +536,6 @@ button.app-top-action { display: inline-flex; align-items: center; justify-conte
 .meal-scan[open] > summary, .plan-details[open] > summary { margin-bottom: 12px; }
 .plan-details .results > .card:last-child { margin-bottom: 0; }
 #today-plan, #manual-meals, #meal-shopping { scroll-margin-top: 12px; }
+
+.protein-preference { display: grid; gap: 5px; margin: 12px 0 0; }
+.protein-preference .hint { margin: 0; font-weight: 400; }

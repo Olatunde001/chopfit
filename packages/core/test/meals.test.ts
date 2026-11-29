@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   FOODS,
+  buildShoppingList,
+  type ProteinChoice,
   RECIPES,
   TEMPLATES,
   getFood,
@@ -158,4 +160,31 @@ test('swapping a meal keeps the other meals and updates the daily totals', () =>
     assert.equal(next.totalKcal, next.meals.reduce((sum, meal) => sum + meal.kcal, 0));
     assert.equal(next.deviationKcal, next.totalKcal - next.targetKcal);
   }
+});
+
+test('selected lunch and dinner proteins are portioned, shoppable and retained when swapping', () => {
+  const sides = {
+    beef: 'lean_beef', chicken: 'grilled_chicken', turkey: 'roast_turkey', fish: 'grilled_fish', snail: 'boiled_snail',
+  } satisfies Partial<Record<ProteinChoice, string>>;
+  for (const [choice, foodId] of Object.entries(sides)) {
+    const week = planWeek(1900, { seed: 20785, mainMealProtein: choice as ProteinChoice });
+    for (const day of week) {
+      const mains = day.meals.filter(({ slot }) => slot === 'lunch' || slot === 'dinner');
+      assert.equal(mains.length, 2);
+      for (const meal of mains) {
+        const proteins = meal.items.filter((item) => getFood(item.foodId).category === 'protein');
+        assert.deepEqual(proteins.map((item) => item.foodId), [foodId]);
+        assert.ok(proteins[0].grams > 0 && proteins[0].kcal > 0);
+        assert.equal(meal.kcal, meal.items.reduce((sum, item) => sum + item.kcal, 0));
+      }
+      assert.equal(day.totalKcal, day.meals.reduce((sum, meal) => sum + meal.kcal, 0));
+      const swapped = swapMeal(day, 'lunch', 'regular', choice as ProteinChoice);
+      assert.ok(swapped.meals.find((meal) => meal.slot === 'lunch')?.items.some((item) => item.foodId === foodId));
+    }
+    assert.ok(buildShoppingList(week, 'regular').groups.some((group) => group.section === 'Meat, fish & eggs'));
+  }
+  const rotated = planWeek(1900, { seed: 20785, mainMealProtein: 'rotate' });
+  const seen = new Set(rotated.flatMap((day) => day.meals.filter(({ slot }) => slot === 'lunch' || slot === 'dinner')
+    .flatMap((meal) => meal.items.filter((item) => getFood(item.foodId).category === 'protein').map((item) => item.foodId))));
+  assert.deepEqual(seen, new Set(Object.values(sides)));
 });

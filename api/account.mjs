@@ -4,7 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { authUrl, firstPartyCookie, neonCookies, providerHeaders, requestOrigin } from '../server/neon-auth.mjs';
 const databaseUrl = process.env.DATABASE_URL;
 const keys = authUrl && createRemoteJWKSet(new URL(process.env.NEON_AUTH_JWKS_URL || `${authUrl}/.well-known/jwks.json`));
-const fields = /^(?:fitplan\.(?:profile|weights|meal\.checkins|workout\.settings|workout\.done|oil|shopping\.ticked)\.v1|fitplan\.(?:menu\.v1|shopping\.ticked\.v1:fitplan\.menu\.v1):\d{4}-\d{2}-\d{2}:\d+:(?:light|regular))$/;
+const fields = /^(?:fitplan\.(?:profile|weights|meal\.checkins|workout\.settings|workout\.done|oil|shopping\.ticked)\.v1|fitplan\.(?:menu\.v1|shopping\.ticked\.v1:fitplan\.menu\.v1):\d{4}-\d{2}-\d{2}:\d+:(?:light|regular)(?::protein-(?:rotate|beef|chicken|turkey|fish|snail))?)$/;
 let databaseReady;
 
 async function database() {

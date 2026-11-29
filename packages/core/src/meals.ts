@@ -72,7 +72,8 @@ const SLOT_SHARE: Record<MealSlot, number> = { breakfast: 0.25, lunch: 0.35, sna
 
 const DISCRETE_UNITS: ReadonlySet<string> = new Set(['piece', 'egg', 'slice', 'pie', 'medium']);
 
-const SCALE_FACTORS =[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+const SMALL_MEAL_FACTORS = [0.25, 0.375] as const;
+const SCALE_FACTORS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 
 export interface PlannedItem {
   foodId: string;
@@ -101,6 +102,37 @@ export interface DayPlan {
   missingSlots: MealSlot[];
 }
 
+export const PROTEIN_OPTIONS = {
+  rotate: 'Rotate all options',
+  beef: 'Beef',
+  chicken: 'Chicken',
+  turkey: 'Turkey',
+  fish: 'Fish',
+  snail: 'Snail',
+  as_listed: 'Keep the original recipes',
+} as const;
+
+export type ProteinChoice = keyof typeof PROTEIN_OPTIONS;
+
+const PROTEIN_SIDES = {
+  beef: 'lean_beef', chicken: 'grilled_chicken', turkey: 'roast_turkey', fish: 'grilled_fish', snail: 'boiled_snail',
+} as const;
+
+function withProtein(template: MealTemplate, foodId?: string): MealTemplate {
+  if (!foodId) return template;
+  const components = template.components.filter((item) => getFood(item.foodId).category !== 'protein');
+  return {
+    ...template,
+    name: [...components.map((item) => getFood(item.foodId).name), getFood(foodId).name].join(' + '),
+    components: [...components, c(foodId, 1)],
+  };
+}
+
+function availableProteins(choice: ProteinChoice | undefined, excluded: ReadonlySet<string>): string[] {
+  if (!choice || choice === 'as_listed') return [];
+  return (choice === 'rotate' ? Object.values(PROTEIN_SIDES) : [PROTEIN_SIDES[choice]]).filter((id) => !excluded.has(id));
+}
+
 export interface PlanOptions {
   /** Changes which meals are picked. The same seed always gives the same plan. */
   seed?: number;
@@ -110,6 +142,7 @@ export interface PlanOptions {
   avoidTemplateIds?: readonly string[];
   /** Cooking-oil level used when calculating dish calories. Defaults to 'regular'. */
   oilLevel?: OilLevel;
+  mainMealProtein?: ProteinChoice;
 }
 
 // Small deterministic PRNG so plans are reproducible.
@@ -150,9 +183,10 @@ function buildMeal(template: MealTemplate, slot: MealSlot, factor: number, level
   };
 }
 
-function bestScale(template: MealTemplate, slot: MealSlot, targetKcal: number, level: OilLevel): PlannedMeal {
+function bestScale(template: MealTemplate, slot: MealSlot, targetKcal: number, level: OilLevel, hasProteinSide = false): PlannedMeal {
   const hasScalable = template.components.some((x) => x.scalable);
-  const factors = hasScalable ? SCALE_FACTORS : ([1] as const);
+  const available = hasProteinSide ? [...SMALL_MEAL_FACTORS, ...SCALE_FACTORS] : SCALE_FACTORS;
+  const factors = hasScalable ? available : ([1] as const);
   let best: PlannedMeal | null = null;
   let bestFactor = 1;
   for (const factor of factors) {
@@ -178,7 +212,7 @@ export function planDay(targetKcal: number, options: PlanOptions = {}): DayPlan 
   const rand = mulberry32(options.seed ?? 1);
   const excluded = new Set(options.excludeFoodIds ?? []);
   const avoid = new Set(options.avoidTemplateIds ?? []);
-  const usable = TEMPLATES.filter((t) => !t.components.some((comp) => excluded.has(comp.foodId)));
+  const proteins = availableProteins(options.mainMealProtein, excluded);
 
   const used = new Set<string>();
   const meals: PlannedMeal[] = [];
@@ -192,7 +226,12 @@ export function planDay(targetKcal: number, options: PlanOptions = {}): DayPlan 
     const slotTarget = (remainingKcal * share) / remainingShare;
     remainingShare -= share;
 
-    const forSlot = usable.filter((t) => t.slots.includes(slot));
+    const main = MAIN.includes(slot);
+    const proteinIndex = ((options.seed ?? 1) + (slot === 'dinner' ? 1 : 0)) >>> 0;
+    const foodId = main && proteins.length > 0 ? proteins[proteinIndex % proteins.length] : undefined;
+    const forSlot = TEMPLATES.filter((t) => t.slots.includes(slot))
+      .map((template) => withProtein(template, foodId))
+      .filter((template) => !template.components.some((comp) => excluded.has(comp.foodId)));
     const fresh = forSlot.filter((t) => !used.has(t.id));
     const preferred = fresh.filter((t) => !avoid.has(t.id));
     const pool = preferred.length > 0 ? preferred : fresh.length > 0 ? fresh : forSlot;
@@ -203,7 +242,7 @@ export function planDay(targetKcal: number, options: PlanOptions = {}): DayPlan 
     }
 
     // Scale every candidate to the slot target, then pick at random among those that fit well.
-    const candidates = pool.map((t) => bestScale(t, slot, slotTarget, level));
+    const candidates = pool.map((t) => bestScale(t, slot, slotTarget, level, Boolean(foodId)));
     const tolerance = Math.max(40, slotTarget * 0.07);
     const fitting = candidates.filter((m) => Math.abs(m.kcal - slotTarget) <= tolerance);
     const closest = candidates.reduce((a, b) => (Math.abs(b.kcal - slotTarget) < Math.abs(a.kcal - slotTarget) ? b : a));
@@ -243,12 +282,15 @@ export function planWeek(targetKcal: number, options: PlanOptions = {}): DayPlan
 }
 
 /** Replace only the chosen slot, keeping its current energy estimate as the sizing target. */
-export function swapMeal(plan: DayPlan, slot: MealSlot, oil: OilLevel): DayPlan {
+export function swapMeal(plan: DayPlan, slot: MealSlot, oil: OilLevel, protein?: ProteinChoice): DayPlan {
   const current = plan.meals.find((meal) => meal.slot === slot);
   if (!current) return plan;
   const used = new Set(plan.meals.map((meal) => meal.templateId));
+  const side = MAIN.includes(slot) && protein && protein !== 'as_listed'
+    ? current.items.find((item) => Object.values(PROTEIN_SIDES).some((id) => id === item.foodId))?.foodId
+    : undefined;
   const candidates = TEMPLATES.filter((template) => template.slots.includes(slot) && !used.has(template.id))
-    .map((template) => bestScale(template, slot, current.kcal, oil))
+    .map((template) => bestScale(withProtein(template, side), slot, current.kcal, oil, Boolean(side)))
     .sort((a, b) => Math.abs(a.kcal - current.kcal) - Math.abs(b.kcal - current.kcal));
   const replacement = candidates[0];
   if (!replacement) return plan;

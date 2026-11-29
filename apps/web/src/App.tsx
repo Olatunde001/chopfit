@@ -2,6 +2,8 @@ import { appStorage } from './deviceData.ts';
 import { useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import {
   analyse,
+  PROTEIN_OPTIONS,
+  type ProteinChoice,
   ValidationError,
   type ActivityLevel,
   type AnalysisResult,
@@ -11,7 +13,7 @@ import { EmptyState } from './art.tsx';
 import { BmiScale, EnergyBars, WeightRange } from './diagrams.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { Feedback } from './Feedback.tsx';
-import { Meals } from './Meals.tsx';
+import { Meals, ProteinPreference } from './Meals.tsx';
 import { GuestData } from './GuestData.tsx';
 import { Progress } from './Progress.tsx';
 import { loadMealCheckIns, localDate } from './mealCheckIns.ts';
@@ -31,6 +33,7 @@ interface FormState {
   weightKg: string;
   activity: ActivityLevel;
   target: string;
+  mainMealProtein: ProteinChoice;
   planStartedOn?: string;
 }
 
@@ -43,6 +46,7 @@ const DEFAULTS: FormState = {
   weightKg: '',
   activity: 'light',
   target: '',
+  mainMealProtein: 'rotate',
 };
 
 const ACTIVITY_LABELS: Record<ActivityLevel, string> = {
@@ -56,7 +60,13 @@ const ACTIVITY_LABELS: Record<ActivityLevel, string> = {
 function loadForm(): FormState {
   try {
     const raw = appStorage.getItem(STORAGE_KEY);
-    return raw ? { ...DEFAULTS, ...JSON.parse(raw) } : DEFAULTS;
+    if (!raw) return DEFAULTS;
+    const stored = JSON.parse(raw);
+    const protein = stored?.mainMealProtein;
+    return {
+      ...DEFAULTS, ...stored,
+      mainMealProtein: typeof protein === 'string' && Object.hasOwn(PROTEIN_OPTIONS, protein) ? protein : 'as_listed',
+    };
   } catch {
     return DEFAULTS;
   }
@@ -138,6 +148,14 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
     setError(null);
     setStep(next);
     requestAnimationFrame(() => document.getElementById('setup-heading')?.focus());
+  }
+
+  function updateProtein(choice: ProteinChoice) {
+    if (!saved) return;
+    const next = { ...saved, mainMealProtein: choice };
+    saveForm(next);
+    setSaved(next);
+    set('mainMealProtein', choice);
   }
 
   function editProfile() {
@@ -228,7 +246,7 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
           ) : !savedAnalysis.eligible ? (
             <Results result={savedAnalysis} />
           ) : (
-            <Meals analysis={savedAnalysis} onVerifyEmail={signedIn ? () => {
+            <Meals analysis={savedAnalysis} protein={saved?.mainMealProtein ?? 'as_listed'} onProteinChange={updateProtein} onVerifyEmail={signedIn ? () => {
               goTo('profile');
               requestAnimationFrame(() => document.getElementById('account')?.scrollIntoView({ block: 'start' }));
             } : undefined} />
@@ -329,6 +347,7 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
               ))}
             </select>
           </div>
+          <div className="full"><ProteinPreference value={form.mainMealProtein} onChange={(choice) => set('mainMealProtein', choice)} /></div>
           </>}
         </div>
         {guidedSetup && step === 2 && (
@@ -376,6 +395,7 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
                   <div><dt>Plan starting weight</dt><dd>{saved.weightKg} kg</dd></div>
                   <div><dt>Goal weight</dt><dd>{savedAnalysis.plan.planTargetKg} kg</dd></div>
                   <div><dt>Activity level</dt><dd>{ACTIVITY_LABELS[saved.activity]}</dd></div>
+                  <div><dt>Main-meal protein</dt><dd>{PROTEIN_OPTIONS[saved.mainMealProtein]}</dd></div>
                 </dl>
               </section>
               <section className="card">
