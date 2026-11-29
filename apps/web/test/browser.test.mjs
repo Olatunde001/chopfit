@@ -97,6 +97,11 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await accountPage.goto(origin);
     await accountPage.getByRole('status').filter({ hasText: 'Getting things ready…' }).waitFor();
     assert.equal(await accountPage.locator('.startup-lid').evaluate((lid) => getComputedStyle(lid).animationName), 'startup-lid');
+    const dumbbell = accountPage.locator('.startup-dumbbell');
+    assert.equal(await dumbbell.evaluate((shape) => getComputedStyle(shape).animationName), 'tab-lift');
+    await accountPage.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await dumbbell.evaluate((shape) => getComputedStyle(shape).animationName), 'none');
+    await accountPage.emulateMedia({ reducedMotion: 'no-preference' });
     finishStartup();
     await accountPage.locator('.startup').waitFor({ state: 'hidden' });
     await accountPage.getByRole('button', { name: 'Sign in', exact: true }).click();

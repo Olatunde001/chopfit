@@ -558,6 +558,7 @@ button.app-top-action { display: inline-flex; align-items: center; justify-conte
 .startup-steam path, .startup-sparks circle { animation: startup-float 2s ease-in-out infinite; }
 .startup-steam path:nth-child(2), .startup-sparks circle:nth-child(2) { animation-delay: .2s; }
 .startup-steam path:nth-child(3), .startup-sparks circle:nth-child(3) { animation-delay: .4s; }
+.startup-dumbbell { animation: tab-lift 2s .25s ease-in-out infinite; }
 .startup-lid { animation: startup-lid 2s ease-in-out infinite; }
 @keyframes startup-float {
   0%, 100% { transform: translateY(1px); opacity: .55; }
