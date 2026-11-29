@@ -6,7 +6,7 @@ import {
   type AnalysisResult,
   type Sex,
 } from '@mealprep/core';
-import { EmptyState } from './art.tsx';
+import { EmptyState, HeroArt } from './art.tsx';
 import { BmiScale, EnergyBars, WeightRange } from './diagrams.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { Feedback } from './Feedback.tsx';
@@ -171,6 +171,7 @@ export function App() {
   return (
     <div className="app">
       <header className="hero">
+        <HeroArt />
         <div className="hero-top">
           <h1>ChopFit</h1>
           <a href="#your-data">Your data</a>
