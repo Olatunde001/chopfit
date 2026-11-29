@@ -7,7 +7,7 @@ import {
   type AnalysisResult,
   type Sex,
 } from '@mealprep/core';
-import { EmptyState, HeroArt } from './art.tsx';
+import { EmptyState } from './art.tsx';
 import { BmiScale, EnergyBars, WeightRange } from './diagrams.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { Feedback } from './Feedback.tsx';
@@ -15,7 +15,7 @@ import { Meals } from './Meals.tsx';
 import { GuestData } from './GuestData.tsx';
 import { Progress } from './Progress.tsx';
 import { loadMealCheckIns, localDate } from './mealCheckIns.ts';
-import { loadSettings, saveWorkoutSettings, WorkoutSettingsFields, Workouts, type Settings } from './Workouts.tsx';
+import { completedThisWeek, currentWeek, loadDone, loadSettings, saveWorkoutSettings, WorkoutSettingsFields, Workouts, type Settings } from './Workouts.tsx';
 import { LocalWeightRepository } from './repository.ts';
 
 type Tab = 'plan' | 'meals' | 'workouts' | 'progress' | 'profile';
@@ -197,7 +197,7 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
         return;
       }
       requestAnimationFrame(() => {
-        const summary = document.getElementById('plan-results');
+        const summary = document.getElementById(res.eligible ? 'today-plan' : 'plan-results');
         summary?.focus({ preventScroll: true });
         summary?.scrollIntoView({ block: 'start' });
       });
@@ -209,15 +209,11 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
 
   return (
     <div className="app">
-      <header className="hero">
-        <HeroArt />
-        <div className="hero-top">
-          <h1>ChopFit</h1>
-          {onSignIn
-            ? <button type="button" className="hero-sign-in" onClick={onSignIn}>Sign in</button>
-            : <button type="button" className="hero-sign-in" onClick={() => goTo('profile')}>My profile</button>}
-        </div>
-        <p>Nigerian meals and workouts, built around your goal.</p>
+      <header className="app-top">
+        <h1>ChopFit</h1>
+        {onSignIn
+          ? <button type="button" className="app-top-action" onClick={onSignIn}>Sign in</button>
+          : <button type="button" className="app-top-action" onClick={() => goTo('profile')}><Icon name="user" size={19} /> Profile</button>}
       </header>
 
       <main className="panels" data-dir={dir}>
@@ -273,25 +269,12 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
       )}
 
       <div role="tabpanel" tabIndex={-1} id="panel-plan" aria-labelledby="tab-plan" hidden={tab !== 'plan'}>
-      {signedIn && (
-        <section className="plan-greeting">
-          <h2>{firstName ? `Hi, ${firstName}` : 'Your plan'}</h2>
-          <p>{savedAnalysis?.eligible ? 'Your saved plan is ready.' : 'Set up your plan to get meals and workouts tailored to your goal.'}</p>
-        </section>
-      )}
-      {signedIn && !guidedSetup && savedAnalysis?.eligible && (
-        <section className="card today-plan">
-          <h2>Today’s plan</h2>
-          <dl className="profile-facts">
-            <div><dt>Daily meal target</dt><dd>{savedAnalysis.plan.dailyCalorieTarget.toLocaleString()} kcal</dd></div>
-            <div><dt>Meals logged today</dt><dd>{Object.keys(loadMealCheckIns()).filter((key) => key.startsWith(`${localDate()}:`)).length}</dd></div>
-          </dl>
-          <button className="primary" type="button" onClick={() => goTo('meals')}>See my meals</button>
-          <div className="today-links">
-            <button className="secondary" type="button" onClick={() => goTo('workouts')}>See my workouts</button>
-            <button className="secondary" type="button" onClick={() => goTo('progress')}>Log my progress</button>
-          </div>
-        </section>
+      <section className="plan-greeting">
+        <h2>{firstName ? `Hi, ${firstName}` : 'Your plan'}</h2>
+        {guidedSetup && <p>Set up your plan to get meals and workouts tailored to your goal.</p>}
+      </section>
+      {!guidedSetup && savedAnalysis?.eligible && (
+        <TodayPlan target={savedAnalysis.plan.dailyCalorieTarget} open={goTo} />
       )}
       {(!signedIn || guidedSetup) && <form className="card setup-card" onSubmit={onSubmit} noValidate>
         {guidedSetup && (
@@ -360,15 +343,12 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
 
       {!guidedSetup && (result || savedAnalysis) && (
         <div id="plan-results" tabIndex={-1}>
-          <Results result={(result || savedAnalysis)!} weightKg={Number(saved?.weightKg)} />
-          {!signedIn && savedAnalysis?.eligible && (
-            <section className="card next-actions">
-              <h2>Put your plan into action</h2>
-              <button className="primary" type="button" onClick={() => goTo('meals')}>See my meals</button>
-              <button className="secondary" type="button" onClick={() => goTo('workouts')}>See my workouts</button>
-              <button className="secondary" type="button" onClick={() => goTo('progress')}>Log my progress</button>
-            </section>
-          )}
+          {savedAnalysis?.eligible ? (
+            <details className="card plan-details">
+              <summary>Goal, BMI and calorie breakdown</summary>
+              <Results result={savedAnalysis} weightKg={Number(saved?.weightKg)} />
+            </details>
+          ) : <Results result={(result || savedAnalysis)!} weightKg={Number(saved?.weightKg)} />}
         </div>
       )}
       </div>
@@ -441,6 +421,40 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
         </div>
       </nav>
     </div>
+  );
+}
+
+function TodayPlan({ target, open }: { target: number; open: (tab: Tab) => void }) {
+  const today = localDate();
+  const meals = Object.entries(loadMealCheckIns()).filter(([key]) => key.startsWith(`${today}:`)).map(([, meal]) => meal);
+  const withCalories = meals.filter((meal) => typeof meal.kcal === 'number' && Number.isFinite(meal.kcal));
+  const kcal = withCalories.reduce((total, meal) => total + meal.kcal!, 0);
+  const { weekStart, todayIndex } = currentWeek();
+  const completed = completedThisWeek(loadDone(), weekStart, todayIndex).length;
+
+  return (
+    <section className="card today-plan" id="today-plan" tabIndex={-1}>
+      <div className="today-heading">
+        <h2>Today</h2>
+        <span>{new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date())}</span>
+      </div>
+      <dl className="today-target">
+        <dt>Daily calorie target</dt>
+        <dd>{target.toLocaleString()} <span>kcal</span></dd>
+      </dl>
+      <dl className="today-metrics">
+        <div><dt>Meals logged</dt><dd>{meals.length}</dd></div>
+        <div><dt>Workouts this week</dt><dd>{completed}</dd></div>
+        {withCalories.length > 0 && (
+          <div><dt>{withCalories.length === meals.length ? 'Estimated kcal logged' : 'Estimated kcal logged (partial)'}</dt><dd>{kcal.toLocaleString()}</dd></div>
+        )}
+      </dl>
+      <button className="primary" type="button" onClick={() => open('meals')}><Icon name="bowl" size={19} /> See today’s meals</button>
+      <div className="today-links">
+        <button className="secondary" type="button" onClick={() => open('workouts')}>See my workouts</button>
+        <button className="secondary" type="button" onClick={() => open('progress')}>Log my progress</button>
+      </div>
+    </section>
   );
 }
 

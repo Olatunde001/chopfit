@@ -97,7 +97,7 @@ function ShoppingList({ week, oil, storageKey }: { week: DayPlan[]; oil: OilLeve
   }
 
   return (
-    <details className="card shopping">
+    <details className="card shopping" id="meal-shopping">
       <summary>
         Shopping list for the week <span className="kcal" aria-live="polite">{ticked.size} / {total} got</span>
       </summary>
@@ -206,8 +206,32 @@ export function Meals({ analysis, onVerifyEmail }: { analysis: EligibleResult; o
     }
   }
 
+  function openManualLog() {
+    setWeekOffset(0);
+    setSelectedDate(today);
+    requestAnimationFrame(() => {
+      const log = document.getElementById('manual-meals');
+      log?.focus({ preventScroll: true });
+      log?.scrollIntoView({ block: 'start' });
+    });
+  }
+
+  function openShopping() {
+    const list = document.getElementById('meal-shopping') as HTMLDetailsElement | null;
+    if (list) list.open = true;
+    list?.querySelector('summary')?.focus({ preventScroll: true });
+    list?.scrollIntoView({ block: 'start' });
+  }
+
   return (
     <>
+      <header className="meal-page-heading">
+        <h2>Meals</h2>
+        <div className="meal-shortcuts">
+          <button className="secondary" type="button" onClick={openManualLog}><Icon name="plate" size={17} /> Log a meal manually</button>
+          <button className="secondary" type="button" onClick={openShopping}><Icon name="cart" size={17} /> Shopping list</button>
+        </div>
+      </header>
       {onVerifyEmail && <MealScan
         onVerifyEmail={onVerifyEmail}
         save={(slot, meal) => checkIn(localDate(), slot, meal)}
@@ -282,7 +306,7 @@ export function Meals({ analysis, onVerifyEmail }: { analysis: EligibleResult; o
 
       {menuError && <p className="error" role="alert">Could not save the meal swap on this device.</p>}
       {checkInError && <p className="error" role="alert">Could not save your meal check-in.</p>}
-      <div className="meal-list" key={`${menuKey}-${day}`}>
+      <div className="meal-list" id="manual-meals" tabIndex={-1} key={`${menuKey}-${day}`}>
       {plan.meals.map((meal) => (
         <section className="card" key={meal.slot}>
           <h2>

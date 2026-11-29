@@ -27,7 +27,7 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
       executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
       args: ['--no-sandbox'],
     });
-    const accountPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const accountPage = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
     const origin = `http://127.0.0.1:${server.address().port}`;
     accountPage.setDefaultTimeout(5000);
     let signedIn = false;
@@ -118,10 +118,16 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await accountPage.getByText('Saved to your account.').waitFor();
     assert.equal(JSON.parse(snapshot.data['fitplan.profile.v1']).target, '72');
     await accountPage.reload();
+    const todayPlan = accountPage.locator('#today-plan');
+    await todayPlan.getByRole('heading', { name: 'Today' }).waitFor();
+    assert.equal(await accountPage.locator('.app-top').count(), 1);
+    assert.equal(await todayPlan.getByRole('button', { name: 'See today’s meals' }).evaluate((button) => getComputedStyle(button).backgroundColor), 'rgb(249, 202, 104)');
+    await accountPage.getByText('Goal, BMI and calorie breakdown', { exact: true }).click();
     await accountPage.getByRole('heading', { name: 'Your goal is 72 kg' }).waitFor();
     await accountPage.getByRole('tab', { name: 'Meals' }).click();
     const scanner = accountPage.locator('.meal-scan');
     const png = await accountPage.evaluate(() => document.createElement('canvas').toDataURL('image/png').split(',')[1]);
+    await scanner.getByText('Scan a meal', { exact: true }).click();
     await scanner.getByLabel('Meal photo').setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
     assert.equal(scanRequests, 0);
     await scanner.getByRole('button', { name: 'Analyse photo' }).click();
@@ -134,6 +140,7 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await accountPage.getByRole('button', { name: 'Verify email', exact: true }).click();
     await accountPage.getByRole('status').filter({ hasText: 'Email verified. You can now scan a meal.' }).waitFor();
     await accountPage.getByRole('tab', { name: 'Meals' }).click();
+    await scanner.getByText('Scan a meal', { exact: true }).click();
     await scanner.getByLabel('Meal photo').setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
     await scanner.getByRole('button', { name: 'Analyse photo' }).click();
     await scanner.getByText(/About \d+ kcal/).waitFor();
@@ -178,8 +185,12 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
       await page.locator(`#${field}`).fill(value);
     }
     await page.getByRole('button', { name: 'Analyse my weight' }).click();
-    await page.getByRole('button', { name: 'See my meals' }).click();
+    await page.getByRole('button', { name: 'See today’s meals' }).click();
     await page.getByRole('heading', { name: 'Your meal plan' }).waitFor();
+    await page.getByRole('button', { name: 'Shopping list', exact: true }).click();
+    assert.equal(await page.locator('#meal-shopping').evaluate((list) => list.open), true);
+    await page.getByRole('button', { name: 'Log a meal manually' }).click();
+    await page.waitForFunction(() => document.activeElement?.id === 'manual-meals');
     await page.getByRole('button', { name: 'Log planned breakfast' }).click();
     await page.getByRole('button', { name: 'Edit logged breakfast' }).click();
     await page.getByLabel('Portion of planned meal').selectOption('0.5');

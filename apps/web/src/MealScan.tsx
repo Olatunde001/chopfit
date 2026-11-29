@@ -120,8 +120,8 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
   }
 
   return (
-    <section className="card meal-scan">
-      <h2>Scan a meal</h2>
+    <details className="card meal-scan">
+      <summary>Scan a meal</summary>
       <form onSubmit={analyse}>
         <label>Meal photo<input type="file" accept="image/*" disabled={busy} onChange={(event) => {
           setFile(event.target.files?.[0]);
@@ -131,7 +131,7 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
           setNeedsVerification(false);
         }} /></label>
         <p className="hint">Your photo is sent to Google Gemini when you tap Analyse photo. ChopFit saves the meal estimate only after you review it.</p>
-        <button className="secondary" type="submit" disabled={!file || busy}>{busy ? 'Analysing photo…' : 'Analyse photo'}</button>
+        <button className="primary" type="submit" disabled={!file || busy}>{busy ? 'Analysing photo…' : 'Analyse photo'}</button>
       </form>
       {items && (
         <form onSubmit={saveResult}>
@@ -188,6 +188,6 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
       {error && <p className="error" role="alert">{error}</p>}
       {needsVerification && <button type="button" className="secondary" onClick={onVerifyEmail}>Verify email in Profile</button>}
       {message && <p role="status">{message}</p>}
-    </section>
+    </details>
   );
 }
