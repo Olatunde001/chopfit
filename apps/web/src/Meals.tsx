@@ -1,3 +1,4 @@
+import { MealScan } from './MealScan.tsx';
 import { appStorage } from './deviceData.ts';
 import { useMemo, useState } from 'react';
 import {
@@ -132,7 +133,7 @@ function ShoppingList({ week, oil, storageKey }: { week: DayPlan[]; oil: OilLeve
   );
 }
 
-export function Meals({ analysis }: { analysis: EligibleResult }) {
+export function Meals({ analysis, signedIn = false }: { analysis: EligibleResult; signedIn?: boolean }) {
   const target = analysis.plan.dailyCalorieTarget;
   const today = localDate();
   const todayNumber = dayNumber(today);
@@ -207,6 +208,10 @@ export function Meals({ analysis }: { analysis: EligibleResult }) {
 
   return (
     <>
+      {signedIn && <MealScan
+        save={(slot, meal) => checkIn(localDate(), slot, meal)}
+        hasMeal={(slot) => Boolean(checkIns[`${localDate()}:${slot}`])}
+      />}
       <section className="card">
         <h2>Your meal plan</h2>
         <p className="hint">Built around your daily target of {target} kcal.</p>

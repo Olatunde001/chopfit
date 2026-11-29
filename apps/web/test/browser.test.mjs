@@ -75,6 +75,15 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
       }
       return route.fulfill({ json: snapshot });
     });
+    let scanRequests = 0;
+    await accountPage.route('**/api/meal-scan', (route) => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { enabled: true } });
+      scanRequests += 1;
+      const payload = route.request().postDataJSON();
+      assert.match(payload.image, /^data:image\/jpeg;base64,\/9j\//);
+      assert.ok(payload.foods.some((food) => food.id === 'jollof_rice'));
+      return route.fulfill({ json: { items: [{ name: 'Jollof rice', foodId: 'jollof_rice', gramsLow: 100, gramsHigh: 200 }] } });
+    });
     await accountPage.goto(origin);
     await accountPage.getByRole('button', { name: 'Sign in', exact: true }).click();
     await accountPage.getByRole('textbox', { name: 'Email' }).fill('ada@example.test');
@@ -105,7 +114,21 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     assert.equal(JSON.parse(snapshot.data['fitplan.profile.v1']).target, '72');
     await accountPage.reload();
     await accountPage.getByRole('heading', { name: 'Your goal is 72 kg' }).waitFor();
+    await accountPage.getByRole('tab', { name: 'Meals' }).click();
+    const scanner = accountPage.locator('.meal-scan');
+    const png = await accountPage.evaluate(() => document.createElement('canvas').toDataURL('image/png').split(',')[1]);
+    await scanner.getByLabel('Meal photo').setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+    assert.equal(scanRequests, 0);
+    await scanner.getByRole('button', { name: 'Analyse photo' }).click();
+    await scanner.getByText(/About \d+ kcal/).waitFor();
+    await scanner.getByLabel('High portion (g)').fill('250');
+    await scanner.getByRole('button', { name: 'Save meal estimate' }).click();
+    await scanner.getByText('Meal saved to today’s log.').waitFor();
     await accountPage.getByRole('tab', { name: 'Profile' }).click();
+    await accountPage.getByText('Saved to your account.', { exact: true }).waitFor();
+    assert.equal(scanRequests, 1);
+    assert.match(snapshot.data['fitplan.meal.checkins.v1'], /Photo estimate/);
+
     await accountPage.getByRole('button', { name: 'Delete account and data' }).click();
     await accountPage.getByRole('heading', { name: 'Permanently delete your account?' }).waitFor();
     assert.equal(await accountPage.getByRole('button', { name: 'Permanently delete account', exact: true }).isDisabled(), true);

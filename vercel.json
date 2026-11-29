@@ -23,5 +23,10 @@
       "source": "/api/auth/:endpoint*",
       "destination": "/api/neon-auth?endpoint=:endpoint*"
     }
-  ]
+  ],
+  "functions": {
+    "api/meal-scan.mjs": {
+      "maxDuration": 35
+    }
+  }
 }

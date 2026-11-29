@@ -232,7 +232,7 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
           ) : !savedAnalysis.eligible ? (
             <Results result={savedAnalysis} />
           ) : (
-            <Meals analysis={savedAnalysis} />
+            <Meals analysis={savedAnalysis} signedIn={signedIn} />
           )}
         </div>
       )}
