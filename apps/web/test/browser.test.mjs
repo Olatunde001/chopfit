@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 
-test('guest can log a meal and workout and review both after reload', async () => {
+test('welcome supports personalized sign-in and the guest meal and workout flows', async () => {
   const assets = new Map([
     ['/', ['index.html', 'text/html']],
     ['/app.js', ['app.js', 'text/javascript']],
@@ -27,12 +27,51 @@ test('guest can log a meal and workout and review both after reload', async () =
       executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
       args: ['--no-sandbox'],
     });
+    const accountPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    accountPage.setDefaultTimeout(5000);
+    let signedIn = false;
+    const session = {
+      session: { token: 'test-session', expiresAt: '2099-01-01T00:00:00.000Z' },
+      user: { id: 'test-user', email: 'ada@example.test', name: 'Ada Okafor' },
+    };
+    await accountPage.route('**/api/account?config=1', (route) => route.fulfill({ json: { authUrl: `${origin}/mock-auth` } }));
+    await accountPage.route('**/mock-auth/**', (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/sign-in/email')) signedIn = true;
+      if (path.endsWith('/sign-out')) signedIn = false;
+      return route.fulfill({ json: signedIn ? session : null });
+    });
+    await accountPage.route('**/api/account', (route) => {
+      assert.equal(route.request().headers().authorization, 'Bearer test-session');
+      return route.fulfill({ json: {
+        revision: 1,
+        data: {
+          'fitplan.profile.v1': JSON.stringify({
+            age: '35', heightCm: '170', weightKg: '78', target: '72', activity: 'light', sex: 'female',
+          }),
+        },
+      } });
+    });
+    await accountPage.goto(origin);
+    await accountPage.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await accountPage.getByRole('textbox', { name: 'Email' }).fill('ada@example.test');
+    await accountPage.getByLabel('Password').fill('test-password');
+    await accountPage.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await accountPage.getByRole('heading', { name: 'Hi, Ada' }).waitFor();
+    await accountPage.getByRole('heading', { name: 'Your goal is 72 kg' }).waitFor();
+    await accountPage.getByRole('button', { name: 'Sign out' }).click();
+    await accountPage.getByRole('heading', { name: 'Welcome to ChopFit' }).waitFor();
+    await accountPage.close();
+
     const page = await browser.newPage({ timezoneId: 'UTC', viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.clock.setFixedTime(new Date('2026-11-29T12:00:00Z'));
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.getByRole('heading', { name: 'Welcome to ChopFit' }).waitFor();
+    await page.getByRole('button', { name: 'Continue as guest' }).click();
     const openTab = (name) => page.getByRole('tab', { name }).click();
     for (const tab of ['Meals', 'Workouts', 'Progress']) {
       await openTab(tab);

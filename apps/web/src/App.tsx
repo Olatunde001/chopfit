@@ -95,7 +95,12 @@ const STATUS_LABEL = {
   obese: 'Obese',
 } as const;
 
-export function App({ account, signedIn = false }: { account?: ReactNode; signedIn?: boolean }) {
+export function App({ account, signedIn = false, firstName, onSignIn }: {
+  account?: ReactNode;
+  signedIn?: boolean;
+  firstName?: string;
+  onSignIn?: () => void;
+}) {
   const [repo] = useState(() => new LocalWeightRepository());
   const [form, setForm] = useState<FormState>(loadForm);
   const [result, setResult] = useState<AnalysisResult | null>(null);
@@ -171,7 +176,9 @@ export function App({ account, signedIn = false }: { account?: ReactNode; signed
         <HeroArt />
         <div className="hero-top">
           <h1>ChopFit</h1>
-          <a href={account ? "#account" : "#your-data"}>{account ? "Account" : "Your data"}</a>
+          {onSignIn
+            ? <button type="button" className="hero-sign-in" onClick={onSignIn}>Sign in</button>
+            : <a href={account ? "#account" : "#your-data"}>{account ? "Account" : "Your data"}</a>}
         </div>
         <p>Nigerian meals and workouts, built around your goal.</p>
       </header>
@@ -226,6 +233,12 @@ export function App({ account, signedIn = false }: { account?: ReactNode; signed
       )}
 
       <div role="tabpanel" tabIndex={-1} id="panel-plan" aria-labelledby="tab-plan" hidden={tab !== 'plan'}>
+      {signedIn && (
+        <section className="plan-greeting">
+          <h2>{firstName ? `Hi, ${firstName}` : 'Your plan'}</h2>
+          <p>{savedAnalysis?.eligible ? 'Your saved plan is ready.' : 'Set up your plan to get meals and workouts tailored to your goal.'}</p>
+        </section>
+      )}
       <form className="card" onSubmit={onSubmit} noValidate>
         <h2>Your details</h2>
         <div className="grid">

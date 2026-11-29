@@ -1,10 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createAuthClient } from '@neon/neon-js/auth';
 import { App } from './App.tsx';
+import { HeroArt } from './art.tsx';
 import { appStorage, currentDeviceData, readDeviceData, useAccountData } from './deviceData.ts';
 
 type Client = ReturnType<typeof createAuthClient>;
-type Session = { session: { token: string }; user: { id: string; email: string } };
+type Session = { session: { token: string }; user: { id: string; email: string; name?: string } };
+const GUEST_SESSION_KEY = 'chopfit.guest-session';
+
+function guestSelected(): boolean {
+  try {
+    return sessionStorage.getItem(GUEST_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 type Snapshot = { revision: number; data: Record<string, string> };
 
 async function accountRequest(token: string, snapshot?: Snapshot) {
@@ -31,6 +42,7 @@ export function AccountApp() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [signup, setSignup] = useState(false);
+  const [screen, setScreen] = useState<'welcome' | 'auth' | 'guest'>(() => guestSelected() ? 'guest' : 'welcome');
   const [offerImport, setOfferImport] = useState(false);
   const [importVersion, setImportVersion] = useState(0);
   const sync = useRef({ revision: 0, dirty: false, pending: null as Promise<boolean> | null, timer: undefined as number | undefined });
@@ -75,6 +87,7 @@ export function AccountApp() {
       }, 600);
     });
     setUser(session.user);
+    window.scrollTo(0, 0);
     setOfferImport(snapshot.revision === 0 && Object.keys(readDeviceData(localStorage)).length > 0);
   }
 
@@ -86,7 +99,7 @@ export function AccountApp() {
         const config = await response.json();
         if (!config.authUrl) return;
         const auth = createAuthClient(config.authUrl);
-        setClient(auth);
+        setClient(() => auth);
         const { data } = await auth.getSession();
         if (data?.session && data.user) await loadAccount(auth, data);
       } catch {
@@ -137,8 +150,15 @@ export function AccountApp() {
       if (result.error) throw new Error('Could not sign out. Please try again.');
       useAccountData(null);
       setUser(undefined);
+      setScreen('welcome');
+      try {
+        sessionStorage.removeItem(GUEST_SESSION_KEY);
+      } catch {
+        // The welcome screen still works when browser storage is unavailable.
+      }
       setOfferImport(false);
       setNote('');
+      window.scrollTo(0, 0);
     } catch {
       setNote('Could not sign out. Please try again.');
     } finally {
@@ -147,6 +167,24 @@ export function AccountApp() {
   }
 
   if (loading) return <div className="app" role="status">Loading ChopFit…</div>;
+
+  function enterGuest() {
+    try {
+      sessionStorage.setItem(GUEST_SESSION_KEY, '1');
+    } catch {
+      // Keep the selection for this visit when browser storage is unavailable.
+    }
+    setScreen('guest');
+    window.scrollTo(0, 0);
+  }
+
+  function openAuth(createAccount = false) {
+    setSignup(createAccount);
+    setPassword('');
+    setNote('');
+    setScreen('auth');
+    window.scrollTo(0, 0);
+  }
 
   const account = client && (
     <section className="card" id="account">
@@ -173,7 +211,7 @@ export function AccountApp() {
         </>
       ) : (
         <form onSubmit={authenticate}>
-          {signup && <label>Name<input value={name} autoComplete="name" required onChange={(event) => setName(event.target.value)} /></label>}
+          {signup && <label>First name<input value={name} autoComplete="given-name" required maxLength={80} onChange={(event) => setName(event.target.value)} /></label>}
           <label>Email<input type="email" value={email} autoComplete="email" required onChange={(event) => setEmail(event.target.value)} /></label>
           <label>Password<input type="password" value={password} minLength={8} autoComplete={signup ? 'new-password' : 'current-password'} required onChange={(event) => setPassword(event.target.value)} /></label>
           <button className="primary" disabled={busy}>{signup ? 'Create account' : 'Sign in'}</button>
@@ -186,5 +224,46 @@ export function AccountApp() {
     </section>
   );
 
-  return <App key={`${user?.id ?? 'guest'}:${importVersion}`} account={account} signedIn={Boolean(user)} />;
+  if (!user && screen !== 'guest') {
+    return (
+      <main className="app welcome">
+        <header className="hero">
+          <HeroArt />
+          <h1>ChopFit</h1>
+          <p>Nigerian meals and workouts, built around your goal.</p>
+        </header>
+        {screen === 'auth' && client ? (
+          <>
+            {account}
+            <button type="button" className="secondary" onClick={() => setScreen('welcome')}>Back to welcome</button>
+          </>
+        ) : (
+          <section className="card welcome-options">
+            <h2>Welcome to ChopFit</h2>
+            {client ? (
+              <>
+                <p>Sign in to save your plan and activity across devices.</p>
+                <button type="button" className="primary" onClick={() => openAuth()}>Sign in</button>
+                <button type="button" className="secondary" onClick={() => openAuth(true)}>Create an account</button>
+              </>
+            ) : <p>Account sign-in is unavailable right now.</p>}
+            <button type="button" className="secondary" onClick={enterGuest}>Continue as guest</button>
+            <p className="hint">Guest data stays in this browser.</p>
+            {note && <p role="status">{note}</p>}
+          </section>
+        )}
+      </main>
+    );
+  }
+
+  const firstName = user?.name?.trim().split(/\s+/)[0];
+  return (
+    <App
+      key={`${user?.id ?? 'guest'}:${importVersion}`}
+      account={user ? account : undefined}
+      signedIn={Boolean(user)}
+      firstName={firstName}
+      onSignIn={!user && client ? () => openAuth() : undefined}
+    />
+  );
 }

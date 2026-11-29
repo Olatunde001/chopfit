@@ -484,3 +484,13 @@ button.primary:disabled { opacity: 0.6; cursor: wait; }
 .hero-top { position: relative; z-index: 1; }
 .hero-top a { color: #ffdb86; }
 .daybtn.active { background: color-mix(in srgb, var(--brand) 12%, var(--surface)); }
+
+.welcome { max-width: 520px; padding-bottom: 28px; }
+.welcome-options p:last-child { margin-bottom: 0; }
+.hero-sign-in {
+  position: relative; z-index: 1; margin: 0; width: auto; padding: 6px 10px;
+  color: #ffdb86; border: 1px solid currentColor; background: transparent;
+}
+.plan-greeting { padding: 4px 0 10px; }
+.plan-greeting h2 { margin: 0 0 4px; font-size: 1.65rem; }
+.plan-greeting p { margin: 0; color: var(--muted); }
