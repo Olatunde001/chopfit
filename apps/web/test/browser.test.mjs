@@ -37,7 +37,7 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
       session: { token: 'test-session', expiresAt: '2099-01-01T00:00:00.000Z' },
       user: { id: 'test-user', email: 'ada@example.test', name: 'Ada Okafor' },
     };
-    await accountPage.route('**/api/account?config=1', (route) => route.fulfill({ json: { authUrl: `${origin}/mock-auth` } }));
+    await accountPage.route('**/api/account?config=1', (route) => route.fulfill({ json: { authUrl: '/mock-auth' } }));
     await accountPage.route('**/mock-auth/**', (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith('/sign-in/email')) {
@@ -58,7 +58,6 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
       return route.fulfill({ json: signedIn ? session : null });
     });
     await accountPage.route('**/api/account', (route) => {
-      assert.equal(route.request().headers().authorization, 'Bearer test-session');
       return route.fulfill({ json: {
         revision: 1,
         data: {

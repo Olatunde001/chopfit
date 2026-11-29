@@ -1,7 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
-const authUrl = process.env.NEON_AUTH_BASE_URL?.replace(/\/+$/, '');
+import { authUrl, neonCookies, providerHeaders, requestOrigin } from '../server/neon-auth.mjs';
 const databaseUrl = process.env.DATABASE_URL;
 const keys = authUrl && createRemoteJWKSet(new URL(process.env.NEON_AUTH_JWKS_URL || `${authUrl}/.well-known/jwks.json`));
 const fields = /^(?:fitplan\.(?:profile|weights|meal\.checkins|workout\.settings|workout\.done|oil|shopping\.ticked)\.v1|fitplan\.(?:menu\.v1|shopping\.ticked\.v1:fitplan\.menu\.v1):\d{4}-\d{2}-\d{2}:\d+:(?:light|regular))$/;
@@ -27,12 +27,21 @@ async function database() {
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (!authUrl || !databaseUrl) return res.status(503).json({ error: 'Accounts are unavailable.' });
-  if (req.method === 'GET' && req.query?.config === '1') return res.status(200).json({ authUrl });
+  if (req.method === 'GET' && req.query?.config === '1') return res.status(200).json({ authUrl: '/api/auth' });
   if (req.method !== 'GET' && req.method !== 'PUT') return res.status(405).end();
 
+  if (req.method === 'PUT' && req.headers.origin !== requestOrigin(req)) return res.status(403).end();
   let accountId;
   try {
-    const bearer = req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
+    let bearer = req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
+    if (!bearer && neonCookies(req.headers.cookie)) {
+      const response = await fetch(`${authUrl}/token`, {
+        headers: providerHeaders(req),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(10000),
+      });
+      if (response.ok) bearer = (await response.json()).token;
+    }
     if (!bearer) return res.status(401).end();
     const { payload } = await jwtVerify(bearer, keys, {
       issuer: new URL(authUrl).origin,

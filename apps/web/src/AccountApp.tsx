@@ -18,10 +18,10 @@ function guestSelected(): boolean {
 
 type Snapshot = { revision: number; data: Record<string, string> };
 
-async function accountRequest(token: string, snapshot?: Snapshot) {
+async function accountRequest(snapshot?: Snapshot) {
   const response = await fetch('/api/account', {
     method: snapshot ? 'PUT' : 'GET',
-    headers: { Authorization: `Bearer ${token}`, ...(snapshot ? { 'Content-Type': 'application/json' } : {}) },
+    headers: snapshot ? { 'Content-Type': 'application/json' } : undefined,
     body: snapshot ? JSON.stringify(snapshot) : undefined,
   });
   if (!response.ok) {
@@ -61,7 +61,7 @@ export function AccountApp() {
       try {
         const { data: session } = await auth.getSession();
         if (!session || session.user.id !== expectedId) throw new Error('Your session expired. Download a copy of any unsaved changes, then sign in again.');
-        const result = await accountRequest(session.session.token, { revision: state.revision, data });
+        const result = await accountRequest({ revision: state.revision, data });
         state.revision = result.revision;
         setNote('Saved to your account.');
         return true;
@@ -77,7 +77,7 @@ export function AccountApp() {
   }
 
   async function loadAccount(auth: Client, session: Session) {
-    const snapshot: Snapshot = await accountRequest(session.session.token);
+    const snapshot: Snapshot = await accountRequest();
     const state = sync.current;
     state.revision = snapshot.revision;
     state.dirty = false;
@@ -101,7 +101,7 @@ export function AccountApp() {
         if (!response.ok) return;
         const config = await response.json();
         if (!config.authUrl) return;
-        const auth = createAuthClient(config.authUrl);
+        const auth = createAuthClient(new URL(config.authUrl, window.location.origin).href);
         setClient(() => auth);
         const { data } = await auth.getSession();
         if (data?.session && data.user) await loadAccount(auth, data);
@@ -133,9 +133,11 @@ export function AccountApp() {
         ? await client.signUp.email({ name: name.trim(), email: email.trim(), password, callbackURL: window.location.origin })
         : await client.signIn.email({ email: email.trim(), password });
       if (result.error) throw result.error;
-      setPassword('');
       const { data } = await client.getSession();
-      if (data?.session && data.user) await loadAccount(client, data);
+      if (data?.session && data.user) {
+        await loadAccount(client, data);
+        setPassword('');
+      }
       else if (signup) {
         setVerificationEmail(email.trim());
       } else {
