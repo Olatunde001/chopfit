@@ -27,9 +27,10 @@ async function preparePhoto(file: File) {
   }
 }
 
-export function MealScan({ save, hasMeal }: {
+export function MealScan({ save, hasMeal, onVerifyEmail }: {
   save: (slot: MealSlot, meal: MealCheckIn) => boolean;
   hasMeal: (slot: MealSlot) => boolean;
+  onVerifyEmail: () => void;
 }) {
   const [enabled, setEnabled] = useState(false);
   const [file, setFile] = useState<File>();
@@ -39,6 +40,7 @@ export function MealScan({ save, hasMeal }: {
   const [replace, setReplace] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [needsVerification, setNeedsVerification] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -61,6 +63,7 @@ export function MealScan({ save, hasMeal }: {
     setBusy(true);
     setMessage('');
     setError('');
+    setNeedsVerification(false);
     setItems(undefined);
     setReplace(false);
     try {
@@ -71,7 +74,10 @@ export function MealScan({ save, hasMeal }: {
         body: JSON.stringify({ image, foods: FOODS.map(({ id, name }) => ({ id, name })) }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Could not scan this photo.');
+      if (!response.ok) {
+        setNeedsVerification(data.code === 'EMAIL_VERIFICATION_REQUIRED');
+        throw new Error(data.error || 'Could not scan this photo.');
+      }
       if (!data.items.length) {
         setError('No clear food items were found. Try a closer photo or use manual logging below.');
         return;
@@ -122,6 +128,7 @@ export function MealScan({ save, hasMeal }: {
           setItems(undefined);
           setMessage('');
           setError('');
+          setNeedsVerification(false);
         }} /></label>
         <p className="hint">Your photo is sent to Google Gemini when you tap Analyse photo. ChopFit saves the meal estimate only after you review it.</p>
         <button className="secondary" type="submit" disabled={!file || busy}>{busy ? 'Analysing photo…' : 'Analyse photo'}</button>
@@ -179,6 +186,7 @@ export function MealScan({ save, hasMeal }: {
         </form>
       )}
       {error && <p className="error" role="alert">{error}</p>}
+      {needsVerification && <button type="button" className="secondary" onClick={onVerifyEmail}>Verify email in Profile</button>}
       {message && <p role="status">{message}</p>}
     </section>
   );

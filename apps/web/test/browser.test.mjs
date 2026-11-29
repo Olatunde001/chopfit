@@ -53,6 +53,7 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
         assert.equal(route.request().postDataJSON().otp, '123456');
         verified = true;
         signedIn = true;
+        if (resendRequests > 1) scanVerified = true;
       }
       if (path.endsWith('/sign-out')) signedIn = false;
       return route.fulfill({ json: signedIn ? session : null });
@@ -76,9 +77,13 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
       return route.fulfill({ json: snapshot });
     });
     let scanRequests = 0;
+    let scanVerified = false;
     await accountPage.route('**/api/meal-scan', (route) => {
       if (route.request().method() === 'GET') return route.fulfill({ json: { enabled: true } });
       scanRequests += 1;
+      if (!scanVerified) return route.fulfill({ status: 403, json: {
+        code: 'EMAIL_VERIFICATION_REQUIRED', error: 'Verify your account email before scanning.',
+      } });
       const payload = route.request().postDataJSON();
       assert.match(payload.image, /^data:image\/jpeg;base64,\/9j\//);
       assert.ok(payload.foods.some((food) => food.id === 'jollof_rice'));
@@ -120,13 +125,24 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await scanner.getByLabel('Meal photo').setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
     assert.equal(scanRequests, 0);
     await scanner.getByRole('button', { name: 'Analyse photo' }).click();
+    await accountPage.clock.setFixedTime(new Date(Date.now() + 61_000));
+    await scanner.getByRole('button', { name: 'Verify email in Profile' }).click();
+    await accountPage.getByRole('button', { name: 'Verify my email' }).click();
+    await accountPage.getByRole('button', { name: 'Resend code' }).click();
+    await accountPage.getByText('New code requested.', { exact: false }).waitFor();
+    await accountPage.getByLabel('Verification code').fill('123456');
+    await accountPage.getByRole('button', { name: 'Verify email', exact: true }).click();
+    await accountPage.getByRole('status').filter({ hasText: 'Email verified. You can now scan a meal.' }).waitFor();
+    await accountPage.getByRole('tab', { name: 'Meals' }).click();
+    await scanner.getByLabel('Meal photo').setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+    await scanner.getByRole('button', { name: 'Analyse photo' }).click();
     await scanner.getByText(/About \d+ kcal/).waitFor();
     await scanner.getByLabel('High portion (g)').fill('250');
     await scanner.getByRole('button', { name: 'Save meal estimate' }).click();
     await scanner.getByText('Meal saved to today’s log.').waitFor();
     await accountPage.getByRole('tab', { name: 'Profile' }).click();
     await accountPage.getByText('Saved to your account.', { exact: true }).waitFor();
-    assert.equal(scanRequests, 1);
+    assert.equal(scanRequests, 2);
     assert.match(snapshot.data['fitplan.meal.checkins.v1'], /Photo estimate/);
 
     await accountPage.getByRole('button', { name: 'Delete account and data' }).click();

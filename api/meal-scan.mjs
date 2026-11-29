@@ -116,7 +116,18 @@ export default async function handler(req, res) {
     });
     if (!session.ok) return res.status(401).json({ error: 'Sign in again to scan a meal.' });
     const user = (await session.json())?.user;
-    if (typeof user?.id !== 'string' || !user.emailVerified) return res.status(401).json({ error: 'Sign in with a verified email to scan a meal.' });
+    if (typeof user?.id !== 'string') return res.status(401).json({ error: 'Your session could not be verified. Refresh ChopFit or sign in again.' });
+    const sql = neon(process.env.DATABASE_URL);
+    const [identity] = await sql`
+      SELECT COALESCE(to_jsonb(account)->>'emailVerified', to_jsonb(account)->>'email_verified') AS verified
+      FROM neon_auth."user" AS account WHERE id = ${user.id}
+    `;
+    if (!identity) return res.status(401).json({ error: 'Your session could not be verified. Sign in again.' });
+    const emailVerified = identity.verified == null ? user.emailVerified === true : identity.verified === 'true';
+    if (!emailVerified) return res.status(403).json({
+      code: 'EMAIL_VERIFICATION_REQUIRED',
+      error: 'Verify your account email before scanning. Your photo was not sent to Gemini.',
+    });
     if (!await reserveScan(user.id)) return res.status(429).json({ error: 'Today’s scan limit has been reached. You can still log meals manually.' });
 
     const candidates = await requestMealCandidates(image, foods);

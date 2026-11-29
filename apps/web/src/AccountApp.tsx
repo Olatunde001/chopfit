@@ -5,7 +5,7 @@ import { HeroArt } from './art.tsx';
 import { appStorage, currentDeviceData, readDeviceData, useAccountData } from './deviceData.ts';
 
 type Client = ReturnType<typeof createAuthClient>;
-type Session = { session: { token: string }; user: { id: string; email: string; name?: string } };
+type Session = { session: { token: string }; user: { id: string; email: string; name?: string; emailVerified?: boolean } };
 const GUEST_SESSION_KEY = 'chopfit.guest-session';
 
 function guestSelected(): boolean {
@@ -169,6 +169,11 @@ export function AccountApp() {
       setVerificationEmail('');
       setCode('');
       setSignup(false);
+      if (user) {
+        setUser({ ...user, emailVerified: true });
+        setNote('Email verified. You can now scan a meal.');
+        return;
+      }
       const { data } = await client.getSession();
       if (data?.session && data.user) await loadAccount(client, data);
       else setNote('Email verified. Sign in to continue.');
@@ -208,6 +213,9 @@ export function AccountApp() {
       if (result.error) throw new Error('Could not sign out. Please try again.');
       useAccountData(null);
       setUser(undefined);
+      setVerificationEmail('');
+      setCode('');
+      setResendAt(0);
       cancelDeletion();
       setScreen('welcome');
       try {
@@ -254,6 +262,9 @@ export function AccountApp() {
       useAccountData(null);
       cancelDeletion();
       setUser(undefined);
+      setVerificationEmail('');
+      setCode('');
+      setResendAt(0);
       setOfferImport(false);
       setScreen('welcome');
       setNote('Your account and saved account data were deleted.');
@@ -289,12 +300,35 @@ export function AccountApp() {
     window.scrollTo(0, 0);
   }
 
+  const verificationForm = (
+        <form onSubmit={verifyEmail}>
+          <p>Enter the verification code for <strong>{verificationEmail}</strong>. If you received a verification link, use the link and then sign in.</p>
+          <label>Verification code<input value={code} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]+" required onChange={(event) => setCode(event.target.value)} /></label>
+          <button className="primary" disabled={busy}>Verify email</button>
+          <button className="secondary" type="button" disabled={busy} onClick={() => void resendCode()}>Resend code</button>
+          <button className="secondary" type="button" disabled={busy} onClick={() => {
+            if (!user) openAuth();
+            else { setVerificationEmail(''); setCode(''); setNote(''); }
+          }}>{user ? 'Cancel verification' : 'Back to sign in'}</button>
+        </form>
+  );
+
   const account = client && (
     <section className="card" id="account">
       <h2>{user ? 'Your account' : verificationEmail ? 'Verify your email' : signup ? 'Create an account' : 'Sign in to ChopFit'}</h2>
       {user ? (
         <>
           <p>Signed in as {user.email}</p>
+          {verificationEmail ? verificationForm : user.emailVerified !== true && (
+            <div>
+              <p>Verify your email to use meal photo scanning.</p>
+              <button type="button" className="secondary" disabled={busy} onClick={() => {
+                setCode('');
+                setNote('');
+                setVerificationEmail(user.email);
+              }}>Verify my email</button>
+            </div>
+          )}
           {offerImport && (
             <div>
               <p>Copy the plan and activity saved in this browser to your new account?</p>
@@ -332,13 +366,7 @@ export function AccountApp() {
           </div>
         </>
       ) : verificationEmail ? (
-        <form onSubmit={verifyEmail}>
-          <p>Enter the verification code for <strong>{verificationEmail}</strong>. If you received a verification link, use the link and then sign in.</p>
-          <label>Verification code<input value={code} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]+" required onChange={(event) => setCode(event.target.value)} /></label>
-          <button className="primary" disabled={busy}>Verify email</button>
-          <button className="secondary" type="button" disabled={busy} onClick={() => void resendCode()}>Resend code</button>
-          <button className="secondary" type="button" disabled={busy} onClick={() => openAuth()}>Back to sign in</button>
-        </form>
+        verificationForm
       ) : (
         <form onSubmit={authenticate}>
           {signup && <label>First name<input value={name} autoComplete="given-name" required maxLength={80} onChange={(event) => setName(event.target.value)} /></label>}

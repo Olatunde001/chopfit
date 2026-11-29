@@ -133,7 +133,7 @@ function ShoppingList({ week, oil, storageKey }: { week: DayPlan[]; oil: OilLeve
   );
 }
 
-export function Meals({ analysis, signedIn = false }: { analysis: EligibleResult; signedIn?: boolean }) {
+export function Meals({ analysis, onVerifyEmail }: { analysis: EligibleResult; onVerifyEmail?: () => void }) {
   const target = analysis.plan.dailyCalorieTarget;
   const today = localDate();
   const todayNumber = dayNumber(today);
@@ -208,7 +208,8 @@ export function Meals({ analysis, signedIn = false }: { analysis: EligibleResult
 
   return (
     <>
-      {signedIn && <MealScan
+      {onVerifyEmail && <MealScan
+        onVerifyEmail={onVerifyEmail}
         save={(slot, meal) => checkIn(localDate(), slot, meal)}
         hasMeal={(slot) => Boolean(checkIns[`${localDate()}:${slot}`])}
       />}

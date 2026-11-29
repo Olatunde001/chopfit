@@ -232,7 +232,10 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
           ) : !savedAnalysis.eligible ? (
             <Results result={savedAnalysis} />
           ) : (
-            <Meals analysis={savedAnalysis} signedIn={signedIn} />
+            <Meals analysis={savedAnalysis} onVerifyEmail={signedIn ? () => {
+              goTo('profile');
+              requestAnimationFrame(() => document.getElementById('account')?.scrollIntoView({ block: 'start' }));
+            } : undefined} />
           )}
         </div>
       )}
