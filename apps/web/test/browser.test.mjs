@@ -31,6 +31,8 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     const origin = `http://127.0.0.1:${server.address().port}`;
     accountPage.setDefaultTimeout(5000);
     let signedIn = false;
+    let verified = false;
+    let resendRequests = 0;
     const session = {
       session: { token: 'test-session', expiresAt: '2099-01-01T00:00:00.000Z' },
       user: { id: 'test-user', email: 'ada@example.test', name: 'Ada Okafor' },
@@ -38,7 +40,20 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await accountPage.route('**/api/account?config=1', (route) => route.fulfill({ json: { authUrl: `${origin}/mock-auth` } }));
     await accountPage.route('**/mock-auth/**', (route) => {
       const path = new URL(route.request().url()).pathname;
-      if (path.endsWith('/sign-in/email')) signedIn = true;
+      if (path.endsWith('/sign-in/email')) {
+        if (!verified) return route.fulfill({ status: 403, json: { code: 'EMAIL_NOT_VERIFIED', message: 'Email not verified' } });
+        signedIn = true;
+      }
+      if (path.endsWith('/email-otp/send-verification-otp')) {
+        resendRequests += 1;
+        assert.equal(route.request().postDataJSON().type, 'email-verification');
+        return route.fulfill({ json: { success: true } });
+      }
+      if (path.endsWith('/email-otp/verify-email')) {
+        assert.equal(route.request().postDataJSON().otp, '123456');
+        verified = true;
+        signedIn = true;
+      }
       if (path.endsWith('/sign-out')) signedIn = false;
       return route.fulfill({ json: signedIn ? session : null });
     });
@@ -58,6 +73,12 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await accountPage.getByRole('textbox', { name: 'Email' }).fill('ada@example.test');
     await accountPage.getByLabel('Password').fill('test-password');
     await accountPage.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await accountPage.getByRole('heading', { name: 'Verify your email' }).waitFor();
+    await accountPage.getByRole('button', { name: 'Resend code' }).click();
+    await accountPage.getByText('New code requested.', { exact: false }).waitFor();
+    assert.equal(resendRequests, 1);
+    await accountPage.getByLabel('Verification code').fill('123456');
+    await accountPage.getByRole('button', { name: 'Verify email' }).click();
     await accountPage.getByRole('heading', { name: 'Hi, Ada' }).waitFor();
     await accountPage.getByRole('heading', { name: 'Your goal is 72 kg' }).waitFor();
     await accountPage.getByRole('button', { name: 'Sign out' }).click();

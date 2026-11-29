@@ -42,6 +42,9 @@ export function AccountApp() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [signup, setSignup] = useState(false);
+  const [verificationEmail, setVerificationEmail] = useState('');
+  const [code, setCode] = useState('');
+  const [resendAt, setResendAt] = useState(0);
   const [screen, setScreen] = useState<'welcome' | 'auth' | 'guest'>(() => guestSelected() ? 'guest' : 'welcome');
   const [offerImport, setOfferImport] = useState(false);
   const [importVersion, setImportVersion] = useState(0);
@@ -129,13 +132,63 @@ export function AccountApp() {
       const result = signup
         ? await client.signUp.email({ name: name.trim(), email: email.trim(), password, callbackURL: window.location.origin })
         : await client.signIn.email({ email: email.trim(), password });
-      if (result.error) throw new Error(result.error.message ?? 'Sign-in failed.');
+      if (result.error) throw result.error;
       setPassword('');
       const { data } = await client.getSession();
       if (data?.session && data.user) await loadAccount(client, data);
-      else setNote('Check your email for verification instructions, then sign in.');
+      else if (signup) {
+        setVerificationEmail(email.trim());
+      } else {
+        setNote('Could not start your session. Please try signing in again.');
+      }
     } catch (error) {
-      setNote(error instanceof Error ? error.message : 'Could not sign in.');
+      const authError = error as { code?: string; message?: string } | null;
+      if (authError?.code === 'EMAIL_NOT_VERIFIED' || /email (?:not verified|verification required)/i.test(authError?.message ?? '')) {
+        setVerificationEmail(email.trim());
+      } else {
+        setNote(authError?.message || 'Could not sign in.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyEmail(event: FormEvent) {
+    event.preventDefault();
+    if (!client || busy || !verificationEmail) return;
+    setBusy(true);
+    setNote('');
+    try {
+      const result = await client.emailOtp.verifyEmail({ email: verificationEmail, otp: code.trim() });
+      if (result.error) throw new Error(result.error.message ?? 'Could not verify the code.');
+      setVerificationEmail('');
+      setCode('');
+      setSignup(false);
+      const { data } = await client.getSession();
+      if (data?.session && data.user) await loadAccount(client, data);
+      else setNote('Email verified. Sign in to continue.');
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : 'Could not verify the code.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendCode() {
+    if (!client || busy || !verificationEmail) return;
+    if (Date.now() < resendAt) {
+      setNote('Wait a minute before requesting another code.');
+      return;
+    }
+    setBusy(true);
+    setNote('');
+    try {
+      const result = await client.emailOtp.sendVerificationOtp({ email: verificationEmail, type: 'email-verification' });
+      if (result.error) throw new Error(result.error.message ?? 'Could not request a new code.');
+      setResendAt(Date.now() + 60_000);
+      setNote('New code requested. Check your inbox and spam folder.');
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : 'Could not request a new code.');
     } finally {
       setBusy(false);
     }
@@ -180,6 +233,9 @@ export function AccountApp() {
 
   function openAuth(createAccount = false) {
     setSignup(createAccount);
+    setVerificationEmail('');
+    setCode('');
+    setResendAt(0);
     setPassword('');
     setNote('');
     setScreen('auth');
@@ -188,7 +244,7 @@ export function AccountApp() {
 
   const account = client && (
     <section className="card" id="account">
-      <h2>{user ? 'Your account' : signup ? 'Create an account' : 'Sign in to ChopFit'}</h2>
+      <h2>{user ? 'Your account' : verificationEmail ? 'Verify your email' : signup ? 'Create an account' : 'Sign in to ChopFit'}</h2>
       {user ? (
         <>
           <p>Signed in as {user.email}</p>
@@ -209,6 +265,14 @@ export function AccountApp() {
           <button type="button" className="secondary" disabled={busy} onClick={() => void save(client, user.id)}>Sync now</button>
           <button type="button" className="secondary" disabled={busy} onClick={() => void signOut()}>Sign out</button>
         </>
+      ) : verificationEmail ? (
+        <form onSubmit={verifyEmail}>
+          <p>Enter the code sent to <strong>{verificationEmail}</strong>. If you received a verification link, use the link and then sign in.</p>
+          <label>Verification code<input value={code} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]+" required onChange={(event) => setCode(event.target.value)} /></label>
+          <button className="primary" disabled={busy}>Verify email</button>
+          <button className="secondary" type="button" disabled={busy} onClick={() => void resendCode()}>Resend code</button>
+          <button className="secondary" type="button" disabled={busy} onClick={() => openAuth()}>Back to sign in</button>
+        </form>
       ) : (
         <form onSubmit={authenticate}>
           {signup && <label>First name<input value={name} autoComplete="given-name" required maxLength={80} onChange={(event) => setName(event.target.value)} /></label>}
