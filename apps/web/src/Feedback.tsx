@@ -5,34 +5,41 @@ import { Icon } from './icons.tsx';
 const CATEGORIES = ['Something is broken', 'A food is missing or wrong', 'Idea or request', 'General feedback'] as const;
 
 export function Feedback({ tab }: { tab: string }) {
-  const FEEDBACK_WHATSAPP = getConfig().feedbackWhatsapp;
+  const { feedbackEmail } = getConfig();
   const [open, setOpen] = useState(false);
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>(CATEGORIES[3]);
   const [message, setMessage] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
+  const subject = `ChopFit feedback (${category})`;
+  const body = `${message.trim()}\r\n\r\nScreen: ${tab}. Version ${APP_VERSION}.`;
+
+  async function submit(useEmail: boolean) {
     setNote(null);
     if (message.trim().length < 3) {
       setError('Write a few words about what you noticed.');
       return;
     }
     setError(null);
-    const text = `ChopFit feedback (${category})\n${message.trim()}\n\nScreen: ${tab}. Version ${APP_VERSION}.`;
-    if (FEEDBACK_WHATSAPP) {
-      window.open(`https://wa.me/${FEEDBACK_WHATSAPP}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
-      setNote('WhatsApp opened with your message. Tap send there to finish.');
-    } else {
-      try {
-        await navigator.clipboard.writeText(text);
-        setNote('Copied. Paste it to the person who shared ChopFit with you.');
-      } catch {
-        setNote('Select and copy your message, then send it to the person who shared ChopFit with you.');
-      }
+
+    if (useEmail) {
+      const recipient = encodeURIComponent(feedbackEmail).replace(/%40/g, '@');
+      window.location.href = `mailto:${recipient}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      return;
     }
-    setMessage('');
+
+    try {
+      await navigator.clipboard.writeText(`${subject}\n\n${body}`);
+      setNote(feedbackEmail ? `Copied. Paste it into an email to ${feedbackEmail}.` : 'Copied. Paste it to the person who shared ChopFit with you.');
+    } catch {
+      setNote('Copy the text from the message box and paste it into your email.');
+    }
+  }
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    void submit(Boolean(feedbackEmail));
   }
 
   return (
@@ -54,7 +61,13 @@ export function Feedback({ tab }: { tab: string }) {
           <textarea id="fb-msg" rows={4} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="What happened, or what would help you?" />
           {error && <p className="error" role="alert">{error}</p>}
           {note && <p className="hint" role="status">{note}</p>}
-          <button className="primary" type="submit">{FEEDBACK_WHATSAPP ? 'Send on WhatsApp' : 'Copy feedback'}</button>
+          {feedbackEmail && (
+            <p className="hint">Send to {feedbackEmail}. You can review and send the draft in your email app.</p>
+          )}
+          <button className="primary" type="submit">{feedbackEmail ? 'Open email draft' : 'Copy feedback'}</button>
+          {feedbackEmail && (
+            <button className="secondary" type="button" onClick={() => void submit(false)}>Copy feedback</button>
+          )}
         </form>
       )}
     </section>
