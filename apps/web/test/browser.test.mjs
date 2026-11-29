@@ -234,6 +234,12 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     assert.equal(await page.getByText(/Beans and dodo · one bowl/).count(), 2);
     await page.getByText('Completed workouts this week', { exact: true }).click();
     assert.ok((await page.locator('#panel-progress details').last().innerText()).includes(workout));
+    const profileShortcut = page.getByRole('button', { name: 'Profile', exact: true });
+    await profileShortcut.click();
+    assert.equal(await page.getByRole('tab', { name: 'Profile' }).getAttribute('aria-selected'), 'true');
+    assert.equal(await profileShortcut.count(), 0);
+    await openTab('Progress');
+    assert.equal(await profileShortcut.count(), 1);
     await openTab('Profile');
     assert.equal(await feedback.count(), 1);
     const theme = page.getByLabel('Theme', { exact: true });

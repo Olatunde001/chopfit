@@ -235,7 +235,7 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
         </div>
         {onSignIn
           ? <button type="button" className="app-top-action" onClick={onSignIn}>Sign in</button>
-          : <button type="button" className="app-top-action" onClick={() => goTo('profile')}><Icon name="user" size={19} /> Profile</button>}
+          : tab !== 'profile' && <button type="button" className="app-top-action" onClick={() => goTo('profile')}><Icon name="user" size={19} /> Profile</button>}
       </header>
 
       <main className="panels" data-dir={dir}>
