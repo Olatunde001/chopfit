@@ -57,15 +57,15 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
       if (path.endsWith('/sign-out')) signedIn = false;
       return route.fulfill({ json: signedIn ? session : null });
     });
+    let snapshot = { revision: 0, data: {} };
     await accountPage.route('**/api/account', (route) => {
-      return route.fulfill({ json: {
-        revision: 1,
-        data: {
-          'fitplan.profile.v1': JSON.stringify({
-            age: '35', heightCm: '170', weightKg: '78', target: '72', activity: 'light', sex: 'female',
-          }),
-        },
-      } });
+      if (route.request().method() === 'PUT') {
+        const next = route.request().postDataJSON();
+        assert.equal(next.revision, snapshot.revision);
+        snapshot = { revision: snapshot.revision + 1, data: next.data };
+        return route.fulfill({ json: { revision: snapshot.revision } });
+      }
+      return route.fulfill({ json: snapshot });
     });
     await accountPage.goto(origin);
     await accountPage.getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -79,7 +79,25 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await accountPage.getByLabel('Verification code').fill('123456');
     await accountPage.getByRole('button', { name: 'Verify email' }).click();
     await accountPage.getByRole('heading', { name: 'Hi, Ada' }).waitFor();
+    await accountPage.getByRole('heading', { name: 'About you' }).waitFor();
+    await accountPage.getByRole('button', { name: 'Continue' }).click();
+    await accountPage.getByText('Please enter your age, height and weight.').waitFor();
+    for (const [field, value] of Object.entries({ age: '35', height: '170', weight: '78' })) {
+      await accountPage.locator(`#${field}`).fill(value);
+    }
+    await accountPage.getByRole('button', { name: 'Continue' }).click();
+    await accountPage.locator('#target').fill('72');
+    await accountPage.getByRole('button', { name: 'Continue' }).click();
+    await accountPage.getByLabel('Where you train').selectOption('gym');
+    await accountPage.getByLabel('Days per week').selectOption('4');
+    await accountPage.getByRole('button', { name: 'Build my plan' }).click();
+    await accountPage.getByRole('heading', { name: 'Ada’s profile' }).waitFor();
+    await accountPage.getByText('Gym · beginner · 4 days per week').waitFor();
+    await accountPage.getByText('Saved to your account.').waitFor();
+    assert.equal(JSON.parse(snapshot.data['fitplan.profile.v1']).target, '72');
+    await accountPage.reload();
     await accountPage.getByRole('heading', { name: 'Your goal is 72 kg' }).waitFor();
+    await accountPage.getByRole('tab', { name: 'Profile' }).click();
     await accountPage.getByRole('button', { name: 'Sign out' }).click();
     await accountPage.getByRole('heading', { name: 'Welcome to ChopFit' }).waitFor();
     await accountPage.close();
@@ -127,7 +145,7 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     assert.equal(await page.getByText(/Beans and dodo · one bowl/).count(), 2);
     await page.getByText('Completed workouts this week', { exact: true }).click();
     assert.ok((await page.locator('#panel-progress details').last().innerText()).includes(workout));
-    await page.getByRole('link', { name: 'Your data' }).click();
+    await openTab('Profile');
     const pendingDownload = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Download my data' }).click();
     const download = await pendingDownload;

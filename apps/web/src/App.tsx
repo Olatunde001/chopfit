@@ -14,15 +14,15 @@ import { Feedback } from './Feedback.tsx';
 import { Meals } from './Meals.tsx';
 import { GuestData } from './GuestData.tsx';
 import { Progress } from './Progress.tsx';
-import { localDate } from './mealCheckIns.ts';
-import { Workouts } from './Workouts.tsx';
+import { loadMealCheckIns, localDate } from './mealCheckIns.ts';
+import { loadSettings, saveWorkoutSettings, WorkoutSettingsFields, Workouts, type Settings } from './Workouts.tsx';
 import { LocalWeightRepository } from './repository.ts';
 
-type Tab = 'plan' | 'meals' | 'workouts' | 'progress';
+type Tab = 'plan' | 'meals' | 'workouts' | 'progress' | 'profile';
 
-const TABS: readonly Tab[] = ['plan', 'meals', 'workouts', 'progress'];
-const TAB_LABEL: Record<Tab, string> = { plan: 'Plan', meals: 'Meals', workouts: 'Workouts', progress: 'Progress' };
-const TAB_ICON: Record<Tab, IconName> = { plan: 'target', meals: 'bowl', workouts: 'dumbbell', progress: 'trend' };
+const TABS: readonly Tab[] = ['plan', 'meals', 'workouts', 'progress', 'profile'];
+const TAB_LABEL: Record<Tab, string> = { plan: 'Plan', meals: 'Meals', workouts: 'Workouts', progress: 'Progress', profile: 'Profile' };
+const TAB_ICON: Record<Tab, IconName> = { plan: 'target', meals: 'bowl', workouts: 'dumbbell', progress: 'trend', profile: 'user' };
 
 interface FormState {
   sex: Sex;
@@ -106,6 +106,9 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('plan');
+  const [step, setStep] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const [workoutSettings, setWorkoutSettings] = useState(loadSettings);
   const [dir, setDir] = useState<'forward' | 'back'>('forward');
 
   function goTo(next: Tab) {
@@ -127,6 +130,24 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
   const set =<K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
+  const guidedSetup = editing || (signedIn && !savedAnalysis);
+  const setupTitles = ['About you', 'Your goal', 'Your training'];
+  const training = tab === 'profile' ? loadSettings() : workoutSettings;
+
+  function changeStep(next: number) {
+    setError(null);
+    setStep(next);
+    requestAnimationFrame(() => document.getElementById('setup-heading')?.focus());
+  }
+
+  function editProfile() {
+    setForm(saved ?? loadForm());
+    setWorkoutSettings(loadSettings());
+    setEditing(true);
+    changeStep(0);
+    goTo('plan');
+  }
+
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -138,17 +159,26 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
       return;
     }
 
+    let res: AnalysisResult;
     try {
-      const res = analyse(
-        {
-          sex: form.sex,
-          ageYears: Number(form.age),
-          heightCm: Number(form.heightCm),
-          weightKg: Number(form.weightKg),
-          activityLevel: form.activity,
-        },
-        form.target.trim() === '' ? {} : { targetWeightKg: Number(form.target) },
+      const target = guidedSetup && step === 0 ? '' : form.target.trim();
+      res = analyse(
+        { sex: form.sex, ageYears: Number(form.age), heightCm: Number(form.heightCm), weightKg: Number(form.weightKg), activityLevel: form.activity },
+        target === '' ? {} : { targetWeightKg: Number(target) },
       );
+    } catch (err) {
+      setError(err instanceof ValidationError ? err.message : 'Something went wrong. Please check your entries.');
+      return;
+    }
+    if (guidedSetup && step < 2 && res.eligible) {
+      changeStep(step + 1);
+      return;
+    }
+    if (guidedSetup && !res.eligible) {
+      setError(res.message);
+      return;
+    }
+    try {
       setResult(res);
       const previous = savedAnalysis?.eligible ? savedAnalysis.plan : null;
       const sameGoal = res.eligible && previous
@@ -159,6 +189,13 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
       const next = { ...form, planStartedOn: (sameGoal && saved?.planStartedOn) || localDate() };
       saveForm(next);
       setSaved(next);
+      if (guidedSetup) {
+        saveWorkoutSettings(workoutSettings);
+        setEditing(false);
+        setStep(0);
+        goTo('profile');
+        return;
+      }
       requestAnimationFrame(() => {
         const summary = document.getElementById('plan-results');
         summary?.focus({ preventScroll: true });
@@ -178,7 +215,7 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
           <h1>ChopFit</h1>
           {onSignIn
             ? <button type="button" className="hero-sign-in" onClick={onSignIn}>Sign in</button>
-            : <a href={account ? "#account" : "#your-data"}>{account ? "Account" : "Your data"}</a>}
+            : <button type="button" className="hero-sign-in" onClick={() => goTo('profile')}>My profile</button>}
         </div>
         <p>Nigerian meals and workouts, built around your goal.</p>
       </header>
@@ -239,9 +276,30 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
           <p>{savedAnalysis?.eligible ? 'Your saved plan is ready.' : 'Set up your plan to get meals and workouts tailored to your goal.'}</p>
         </section>
       )}
-      <form className="card" onSubmit={onSubmit} noValidate>
-        <h2>Your details</h2>
+      {signedIn && !guidedSetup && savedAnalysis?.eligible && (
+        <section className="card today-plan">
+          <h2>Today’s plan</h2>
+          <dl className="profile-facts">
+            <div><dt>Daily meal target</dt><dd>{savedAnalysis.plan.dailyCalorieTarget.toLocaleString()} kcal</dd></div>
+            <div><dt>Meals logged today</dt><dd>{Object.keys(loadMealCheckIns()).filter((key) => key.startsWith(`${localDate()}:`)).length}</dd></div>
+          </dl>
+          <button className="primary" type="button" onClick={() => goTo('meals')}>See my meals</button>
+          <div className="today-links">
+            <button className="secondary" type="button" onClick={() => goTo('workouts')}>See my workouts</button>
+            <button className="secondary" type="button" onClick={() => goTo('progress')}>Log my progress</button>
+          </div>
+        </section>
+      )}
+      {(!signedIn || guidedSetup) && <form className="card setup-card" onSubmit={onSubmit} noValidate>
+        {guidedSetup && (
+          <div className="setup-progress">
+            <span>Step {step + 1} of {setupTitles.length}</span>
+            <progress aria-label="Setup progress" value={step + 1} max={setupTitles.length} />
+          </div>
+        )}
+        <h2 id="setup-heading" tabIndex={-1}>{guidedSetup ? setupTitles[step] : 'Your details'}</h2>
         <div className="grid">
+          {(!guidedSetup || step === 0) && <>
           <div className="full">
             <label>Sex (used for calorie estimates)</label>
             <div className="segmented" role="radiogroup" aria-label="Sex">
@@ -271,6 +329,8 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
             <label htmlFor="weight">Current weight (kg)</label>
             <input id="weight" inputMode="decimal" value={form.weightKg} onChange={(e) => set('weightKg', e.target.value)} />
           </div>
+          </>}
+          {(!guidedSetup || step === 1) && <>
           <div>
             <label htmlFor="target">Target weight (kg, optional)</label>
             <input id="target" inputMode="decimal" value={form.target} onChange={(e) => set('target', e.target.value)} />
@@ -283,15 +343,22 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
               ))}
             </select>
           </div>
+          </>}
         </div>
+        {guidedSetup && step === 2 && (
+          <WorkoutSettingsFields settings={workoutSettings} onChange={<K extends keyof Settings>(key: K, value: Settings[K]) =>
+            setWorkoutSettings((previous) => ({ ...previous, [key]: value }))} />
+        )}
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="primary" type="submit">Analyse my weight</button>
-      </form>
+        <button className="primary" type="submit">{guidedSetup ? step < 2 ? 'Continue' : editing ? 'Save my profile' : 'Build my plan' : 'Analyse my weight'}</button>
+        {guidedSetup && step > 0 && <button className="secondary" type="button" onClick={() => changeStep(step - 1)}>Back</button>}
+        {editing && <button className="secondary" type="button" onClick={() => { setEditing(false); setError(null); goTo('profile'); }}>Cancel editing</button>}
+      </form>}
 
-      {(result || savedAnalysis) && (
+      {!guidedSetup && (result || savedAnalysis) && (
         <div id="plan-results" tabIndex={-1}>
           <Results result={(result || savedAnalysis)!} weightKg={Number(saved?.weightKg)} />
-          {savedAnalysis?.eligible && (
+          {!signedIn && savedAnalysis?.eligible && (
             <section className="card next-actions">
               <h2>Put your plan into action</h2>
               <button className="primary" type="button" onClick={() => goTo('meals')}>See my meals</button>
@@ -302,10 +369,47 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
         </div>
       )}
       </div>
+      {tab === 'profile' && (
+        <div role="tabpanel" tabIndex={-1} id="panel-profile" aria-labelledby="tab-profile">
+          <section className="card profile-heading">
+            <div>
+              <h2>{firstName ? `${firstName}’s profile` : 'Your profile'}</h2>
+              <p>{signedIn ? 'Your plan and settings' : 'Guest profile · saved on this device'}</p>
+            </div>
+            <button type="button" className="secondary" onClick={editProfile}>{saved ? 'Edit profile' : 'Set up my plan'}</button>
+          </section>
+          {saved && savedAnalysis?.eligible && (
+            <>
+              <section className="card profile-target">
+                <h2>Daily meal target</h2>
+                <p><strong>{savedAnalysis.plan.dailyCalorieTarget.toLocaleString()}</strong> kcal / day</p>
+                <button type="button" className="secondary" onClick={() => goTo('meals')}>Open meal plan</button>
+              </section>
+              <section className="card">
+                <h2>About you and your goal</h2>
+                <dl className="profile-facts">
+                  <div><dt>Age</dt><dd>{saved.age} years</dd></div>
+                  <div><dt>Height</dt><dd>{saved.heightCm} cm</dd></div>
+                  <div><dt>Plan starting weight</dt><dd>{saved.weightKg} kg</dd></div>
+                  <div><dt>Goal weight</dt><dd>{savedAnalysis.plan.planTargetKg} kg</dd></div>
+                  <div><dt>Activity level</dt><dd>{ACTIVITY_LABELS[saved.activity]}</dd></div>
+                </dl>
+              </section>
+              <section className="card">
+                <h2>Training preferences</h2>
+                <p className="profile-training">
+                  {training.setting === 'gym' ? 'Gym' : 'Home or outdoors'} · {training.level} · {training.daysPerWeek} days per week
+                </p>
+                <button type="button" className="secondary" onClick={() => goTo('workouts')}>Open workouts</button>
+              </section>
+            </>
+          )}
+          {account}
+          <GuestData signedIn={signedIn} />
+        </div>
+      )}
       </main>
 
-      {account}
-      <GuestData signedIn={signedIn} />
       <Feedback tab={tab} />
 
       <p className="disclaimer">

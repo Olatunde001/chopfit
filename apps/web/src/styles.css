@@ -272,9 +272,9 @@ h1, h2, .stat .value { font-family: var(--font-display); }
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
   border-top: 1px solid var(--border);
 }
-.nav-inner { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); max-width: 720px; margin: 0 auto; }
+.nav-inner { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); max-width: 720px; margin: 0 auto; }
 .nav-pill {
-  position: absolute; top: 0; bottom: 0; left: 0; width: 25%; border-radius: 16px;
+  position: absolute; top: 0; bottom: 0; left: 0; width: 20%; border-radius: 16px;
   background: var(--indigo-soft);
   transform: translateX(calc(var(--i, 0) * 100%));
   transition: transform 0.4s cubic-bezier(0.3, 1.15, 0.4, 1);
@@ -494,3 +494,22 @@ button.primary:disabled { opacity: 0.6; cursor: wait; }
 .plan-greeting { padding: 4px 0 10px; }
 .plan-greeting h2 { margin: 0 0 4px; font-size: 1.65rem; }
 .plan-greeting p { margin: 0; color: var(--muted); }
+
+.setup-progress { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: .85rem; }
+.setup-progress progress { flex: 1; min-width: 0; accent-color: var(--brand); }
+.setup-card h2 { margin: 12px 0 16px; }
+.profile-heading { border-top: 4px solid var(--sun); }
+.profile-heading h2 { margin-bottom: 4px; font-size: 1.65rem; }
+.profile-heading p { margin: 0; color: var(--muted); }
+.profile-target { background: var(--hero-a); color: #fff; }
+.profile-target p { margin: 4px 0 16px; color: #ffdb86; }
+.profile-target strong { font-size: clamp(2rem, 9vw, 3.3rem); line-height: 1; }
+.profile-target button { color: #ffdb86; background: transparent; border-color: currentColor; }
+.profile-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 0; }
+.profile-facts dt { color: var(--muted); font-size: .84rem; }
+.profile-facts dd { margin: 3px 0 0; font-weight: 600; }
+.profile-training { text-transform: capitalize; }
+
+.today-plan { border-left: 4px solid var(--brand); }
+.today-plan dd { font-size: 1.4rem; }
+.today-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

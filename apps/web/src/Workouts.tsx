@@ -14,7 +14,7 @@ import { Icon } from './icons.tsx';
 const SETTINGS_KEY = 'fitplan.workout.settings.v1';
 const DONE_KEY = 'fitplan.workout.done.v1';
 
-interface Settings {
+export interface Settings {
   level: WorkoutLevel;
   setting: WorkoutSetting;
   daysPerWeek: number;
@@ -87,6 +87,43 @@ export function currentWeek(): { weekStart: string; todayIndex: number } {
   return { weekStart: `${monday.getFullYear()}-${mm}-${dd}`, todayIndex };
 }
 
+export function saveWorkoutSettings(settings: Settings) {
+  saveJson(SETTINGS_KEY, settings);
+}
+
+export function WorkoutSettingsFields({ settings, onChange }: {
+  settings: Settings;
+  onChange: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
+}) {
+  return (
+        <div className="grid">
+          <div>
+            <label htmlFor="w-level">Experience</label>
+            <select id="w-level" value={settings.level} onChange={(e) => onChange('level', e.target.value as WorkoutLevel)}>
+              <option value="beginner">Beginner</option>
+              <option value="intermediate">Intermediate</option>
+              <option value="advanced">Advanced</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="w-setting">Where you train</label>
+            <select id="w-setting" value={settings.setting} onChange={(e) => onChange('setting', e.target.value as WorkoutSetting)}>
+              <option value="home">Home / outdoors (no equipment)</option>
+              <option value="gym">Gym</option>
+            </select>
+          </div>
+          <div className="full">
+            <label htmlFor="w-days">Days per week</label>
+            <select id="w-days" value={settings.daysPerWeek} onChange={(e) => onChange('daysPerWeek', Number(e.target.value))}>
+              {[2, 3, 4, 5, 6].map((n) => (
+                <option key={n} value={n}>{n} days</option>
+              ))}
+            </select>
+          </div>
+        </div>
+  );
+}
+
 export function Workouts({ analysis, weightKg }: { analysis: EligibleResult; weightKg: number }) {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [done, setDone] = useState<Set<string>>(loadDone);
@@ -105,7 +142,7 @@ export function Workouts({ analysis, weightKg }: { analysis: EligibleResult; wei
   function update<K extends keyof Settings>(key: K, value: Settings[K]) {
     const next = { ...settings, [key]: value };
     setSettings(next);
-    saveJson(SETTINGS_KEY, next);
+    saveWorkoutSettings(next);
   }
 
   function toggle(dayIndex: number, session: PlannedSession) {
@@ -130,31 +167,7 @@ export function Workouts({ analysis, weightKg }: { analysis: EligibleResult; wei
     <>
       <section className="card">
         <h2>Workout settings</h2>
-        <div className="grid">
-          <div>
-            <label htmlFor="w-level">Experience</label>
-            <select id="w-level" value={settings.level} onChange={(e) => update('level', e.target.value as WorkoutLevel)}>
-              <option value="beginner">Beginner</option>
-              <option value="intermediate">Intermediate</option>
-              <option value="advanced">Advanced</option>
-            </select>
-          </div>
-          <div>
-            <label htmlFor="w-setting">Where you train</label>
-            <select id="w-setting" value={settings.setting} onChange={(e) => update('setting', e.target.value as WorkoutSetting)}>
-              <option value="home">Home / outdoors (no equipment)</option>
-              <option value="gym">Gym</option>
-            </select>
-          </div>
-          <div className="full">
-            <label htmlFor="w-days">Days per week</label>
-            <select id="w-days" value={settings.daysPerWeek} onChange={(e) => update('daysPerWeek', Number(e.target.value))}>
-              {[2, 3, 4, 5, 6].map((n) => (
-                <option key={n} value={n}>{n} days</option>
-              ))}
-            </select>
-          </div>
-        </div>
+        <WorkoutSettingsFields settings={settings} onChange={update} />
         {week.adjustments.map((a) => (
           <p className="warning" key={a}>{a}</p>
         ))}
