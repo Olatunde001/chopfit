@@ -191,8 +191,11 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await page.getByRole('heading', { name: 'Welcome to ChopFit' }).waitFor();
     await page.getByRole('button', { name: 'Continue as guest' }).click();
     const openTab = (name) => page.getByRole('tab', { name }).click();
+    const feedback = page.getByRole('button', { name: 'Send feedback' });
+    assert.equal(await feedback.count(), 0);
     for (const tab of ['Meals', 'Workouts', 'Progress']) {
       await openTab(tab);
+      assert.equal(await feedback.count(), 0);
       const illustration = page.locator(`.tab-illustration-${tab.toLowerCase()} svg`);
       assert.equal(await illustration.evaluate((svg) => getComputedStyle(svg).animationName), 'none');
       await page.getByRole('button', { name: 'Set up my plan' }).click();
@@ -232,6 +235,7 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await page.getByText('Completed workouts this week', { exact: true }).click();
     assert.ok((await page.locator('#panel-progress details').last().innerText()).includes(workout));
     await openTab('Profile');
+    assert.equal(await feedback.count(), 1);
     const theme = page.getByLabel('Theme', { exact: true });
     const readScheme = () => page.locator('html').evaluate((node) => getComputedStyle(node).colorScheme);
     assert.equal(await theme.inputValue(), 'system');

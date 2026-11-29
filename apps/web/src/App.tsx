@@ -414,11 +414,11 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
           <Appearance />
           {account}
           <GuestData signedIn={signedIn} />
+          <Feedback tab="profile" />
         </div>
       )}
       </main>
 
-      <Feedback tab={tab} />
 
       <p className="disclaimer">
         ChopFit provides general wellness information and is not medical advice. Consult a healthcare professional
