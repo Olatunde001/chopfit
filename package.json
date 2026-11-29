@@ -11,5 +11,10 @@
   },
   "devDependencies": {
     "playwright-core": "^1.65.1"
+  },
+  "dependencies": {
+    "@neon/neon-js": "^0.10.2",
+    "@neondatabase/serverless": "^1.2.2",
+    "jose": "^6.2.18"
   }
 }

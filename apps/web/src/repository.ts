@@ -1,3 +1,4 @@
+import { appStorage } from './deviceData.ts';
 import { sortEntries, validateEntry, type WeightEntry } from '@mealprep/core';
 
 /**
@@ -35,7 +36,7 @@ export class LocalWeightRepository implements WeightRepository {
 
   private read(): WeightEntry[] {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = appStorage.getItem(STORAGE_KEY);
       if (raw === null) return this.memoryAhead ? this.memory : [];
       const parsed: unknown = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed.filter(isEntry) : [];
@@ -53,7 +54,7 @@ export class LocalWeightRepository implements WeightRepository {
   private write(entries: WeightEntry[]): void {
     this.memory = entries;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+      appStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
       this.memoryAhead = false;
     } catch {
       this.memoryAhead = true;

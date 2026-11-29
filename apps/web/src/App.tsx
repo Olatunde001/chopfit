@@ -1,4 +1,5 @@
-import { useMemo, useState, type CSSProperties, type FormEvent } from 'react';
+import { appStorage } from './deviceData.ts';
+import { useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import {
   analyse,
   ValidationError,
@@ -16,10 +17,6 @@ import { Progress } from './Progress.tsx';
 import { localDate } from './mealCheckIns.ts';
 import { Workouts } from './Workouts.tsx';
 import { LocalWeightRepository } from './repository.ts';
-import { SyncedWeightRepository } from './sync.ts';
-import { Account } from './Account.tsx';
-
-const repo = new SyncedWeightRepository(new LocalWeightRepository());
 
 type Tab = 'plan' | 'meals' | 'workouts' | 'progress';
 
@@ -58,7 +55,7 @@ const ACTIVITY_LABELS: Record<ActivityLevel, string> = {
 
 function loadForm(): FormState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = appStorage.getItem(STORAGE_KEY);
     return raw ? { ...DEFAULTS, ...JSON.parse(raw) } : DEFAULTS;
   } catch {
     return DEFAULTS;
@@ -67,7 +64,7 @@ function loadForm(): FormState {
 
 function saveForm(form: FormState): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(form));
+    appStorage.setItem(STORAGE_KEY, JSON.stringify(form));
   } catch {
     /* storage unavailable: the app still works without persistence */
   }
@@ -98,13 +95,13 @@ const STATUS_LABEL = {
   obese: 'Obese',
 } as const;
 
-export function App() {
+export function App({ account, signedIn = false }: { account?: ReactNode; signedIn?: boolean }) {
+  const [repo] = useState(() => new LocalWeightRepository());
   const [form, setForm] = useState<FormState>(loadForm);
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('plan');
   const [dir, setDir] = useState<'forward' | 'back'>('forward');
-  const [syncVersion, setSyncVersion] = useState(0);
 
   function goTo(next: Tab) {
     setDir(TABS.indexOf(next) >= TABS.indexOf(tab) ? 'forward' : 'back');
@@ -174,7 +171,7 @@ export function App() {
         <HeroArt />
         <div className="hero-top">
           <h1>ChopFit</h1>
-          <a href="#your-data">Your data</a>
+          <a href={account ? "#account" : "#your-data"}>{account ? "Account" : "Your data"}</a>
         </div>
         <p>Nigerian meals and workouts, built around your goal.</p>
       </header>
@@ -223,7 +220,7 @@ export function App() {
           ) : !savedAnalysis.eligible ? (
             <Results result={savedAnalysis} />
           ) : (
-            <Progress key={syncVersion} analysis={savedAnalysis} currentWeightKg={Number(saved?.weightKg)} planStartedOn={saved?.planStartedOn} repo={repo} />
+            <Progress analysis={savedAnalysis} currentWeightKg={Number(saved?.weightKg)} planStartedOn={saved?.planStartedOn} repo={repo} />
           )}
         </div>
       )}
@@ -294,13 +291,8 @@ export function App() {
       </div>
       </main>
 
-      <GuestData />
-      <Account
-        onSynced={(reload) => {
-          if (reload) window.location.reload();
-          else setSyncVersion((v) => v + 1);
-        }}
-      />
+      {account}
+      <GuestData signedIn={signedIn} />
       <Feedback tab={tab} />
 
       <p className="disclaimer">

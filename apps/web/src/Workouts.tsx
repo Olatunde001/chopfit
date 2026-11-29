@@ -1,3 +1,4 @@
+import { appStorage } from './deviceData.ts';
 import { useMemo, useState } from 'react';
 import {
   planWorkoutWeek,
@@ -30,7 +31,7 @@ const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 
 export function loadSettings(): Settings {
   try {
-    const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null');
+    const raw = JSON.parse(appStorage.getItem(SETTINGS_KEY) ?? 'null');
     if (raw && ['beginner', 'intermediate', 'advanced'].includes(raw.level) && ['home', 'gym'].includes(raw.setting)) {
       const d = Number(raw.daysPerWeek);
       return { level: raw.level, setting: raw.setting, daysPerWeek: Number.isInteger(d) && d >= 2 && d <= 6 ? d : 3 };
@@ -45,7 +46,7 @@ type WorkoutLog = { key: string; date: string; sessionId: string; name: string }
 
 export function loadDone(): Map<string, WorkoutLog | null> {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(DONE_KEY) ?? '[]');
+    const raw: unknown = JSON.parse(appStorage.getItem(DONE_KEY) ?? '[]');
     const entries = new Map<string, WorkoutLog | null>();
     if (Array.isArray(raw)) {
       for (const item of raw) {
@@ -70,7 +71,7 @@ export function completedThisWeek(done: ReturnType<typeof loadDone>, weekStart: 
 
 function saveJson(key: string, value: unknown): void {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    appStorage.setItem(key, JSON.stringify(value));
   } catch {
     /* progress just won't persist */
   }

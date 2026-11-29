@@ -1,3 +1,4 @@
+import { appStorage } from './deviceData.ts';
 import { useMemo, useState } from 'react';
 import {
   buildShoppingList,
@@ -20,7 +21,7 @@ const TICK_KEY = 'fitplan.shopping.ticked.v1';
 
 function loadOil(): OilLevel {
   try {
-    return localStorage.getItem(OIL_KEY) === 'light' ? 'light' : 'regular';
+    return appStorage.getItem(OIL_KEY) === 'light' ? 'light' : 'regular';
   } catch {
     return 'regular';
   }
@@ -54,7 +55,7 @@ function dayLabel(day: number, today: number): string {
 
 function loadMenu(key: string): DayPlan[] | null {
   try {
-    const menu = JSON.parse(localStorage.getItem(key) ?? 'null');
+    const menu = JSON.parse(appStorage.getItem(key) ?? 'null');
     return Array.isArray(menu) && menu.length === 7 ? menu : null;
   } catch {
     return null;
@@ -63,7 +64,7 @@ function loadMenu(key: string): DayPlan[] | null {
 
 function loadTicks(storageKey: string): Set<string> {
   try {
-    const keys: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
+    const keys: unknown = JSON.parse(appStorage.getItem(storageKey) ?? 'null');
     if (Array.isArray(keys)) return new Set(keys.filter((key): key is string => typeof key === 'string'));
   } catch {
     /* start with nothing ticked */
@@ -81,7 +82,7 @@ function ShoppingList({ week, oil, storageKey }: { week: DayPlan[]; oil: OilLeve
   function persist(next: Set<string>) {
     setTicked(next);
     try {
-      localStorage.setItem(storageKey, JSON.stringify([...next]));
+      appStorage.setItem(storageKey, JSON.stringify([...next]));
     } catch {
       /* ticks just won't persist */
     }
@@ -164,7 +165,7 @@ export function Meals({ analysis }: { analysis: EligibleResult }) {
   function chooseOil(level: OilLevel) {
     setOil(level);
     try {
-      localStorage.setItem(OIL_KEY, level);
+      appStorage.setItem(OIL_KEY, level);
     } catch {
       /* preference just won't persist */
     }
@@ -196,7 +197,7 @@ export function Meals({ analysis }: { analysis: EligibleResult }) {
     if (replacement === plan) return;
     const next = week!.map((entry, index) => index === day ? replacement : entry);
     try {
-      localStorage.setItem(menuKey, JSON.stringify(next));
+      appStorage.setItem(menuKey, JSON.stringify(next));
       setMenus((previous) => ({ ...previous, [menuKey]: next }));
       setMenuError(false);
     } catch {

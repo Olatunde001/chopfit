@@ -1,3 +1,4 @@
+import { appStorage } from './deviceData.ts';
 import type { MealSlot } from '@mealprep/core';
 
 const STORAGE_KEY = 'fitplan.meal.checkins.v1';
@@ -17,7 +18,7 @@ export interface MealCheckIn {
 
 export function loadMealCheckIns(): Record<string, MealCheckIn> {
   try {
-    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') ?? {};
+    const stored = JSON.parse(appStorage.getItem(STORAGE_KEY) ?? '{}') ?? {};
     const entries: Record<string, MealCheckIn> = {};
     for (const [key, value] of Object.entries(stored)) {
       if (typeof value === 'string') entries[key] = { name: value };
@@ -36,6 +37,6 @@ export function saveMealCheckIn(date: string, slot: MealSlot, meal: MealCheckIn 
   const key = `${date}:${slot}`;
   if (meal === null) delete entries[key];
   else entries[key] = meal;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  appStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
   return entries;
 }
