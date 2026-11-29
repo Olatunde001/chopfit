@@ -1,5 +1,6 @@
 /* Warm ivory surfaces, aubergine and paprika, with gold and leaf accents for food categories. */
 :root {
+  color-scheme: light;
   --bg: #fff6e8;
   --surface: #ffffff;
   --text: #2d202c;
@@ -35,7 +36,7 @@
     --indigo: #e5ace0;
     --indigo-soft: #493148;
     --hero-a: #351c36;
-      --ok: #5fc27a;
+    --ok: #5fc27a;
     --sun: #fbbf24;
     --jollof: #ff987a;
     --leaf: #5fc27a;

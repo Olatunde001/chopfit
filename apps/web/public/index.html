@@ -9,6 +9,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      try {
+        const theme = localStorage.getItem('chopfit.theme');
+        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+      } catch {
+        // The stylesheet follows the system when browser storage is unavailable.
+      }
+    </script>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>

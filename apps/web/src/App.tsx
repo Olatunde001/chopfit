@@ -14,6 +14,7 @@ import { BmiScale, EnergyBars, WeightRange } from './diagrams.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { Feedback } from './Feedback.tsx';
 import { Meals, ProteinPreference } from './Meals.tsx';
+import { Appearance } from './Appearance.tsx';
 import { GuestData } from './GuestData.tsx';
 import { Progress } from './Progress.tsx';
 import { loadMealCheckIns, localDate } from './mealCheckIns.ts';
@@ -410,6 +411,7 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
               </section>
             </>
           )}
+          <Appearance />
           {account}
           <GuestData signedIn={signedIn} />
         </div>
