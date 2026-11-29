@@ -3,6 +3,8 @@ import {
   buildShoppingList,
   getFood,
   planWeek,
+  swapMeal,
+  dayNumber,
   type DayPlan,
   type EligibleResult,
   type MealSlot,
@@ -37,50 +39,47 @@ const SLOT_COLOR: Record<MealSlot, string> = {
   dinner: 'var(--indigo)',
 };
 
-function dayLabel(offset: number): string {
-  if (offset === 0) return 'Today';
-  const d = new Date();
-  d.setDate(d.getDate() + offset);
-  return d.toLocaleDateString('en', { weekday: 'short' });
+function dateAt(day: number): string {
+  return new Date(day * 86_400_000).toISOString().slice(0, 10);
 }
 
-const TICK_KEY = 'fitplan.shopping.ticked.v1';
+function dayLabel(day: number, today: number): string {
+  if (day === today) return 'Today';
+  return new Date(day * 86_400_000).toLocaleDateString('en', {
+    weekday: 'short', day: 'numeric', timeZone: 'UTC',
+  });
+}
 
-/** Ticks are tied to a signature of the list, so they reset whenever the week's meals or oil level change. */
-function loadTicks(signature: string): Set<string> {
+function loadMenu(key: string): DayPlan[] | null {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(TICK_KEY) ?? 'null');
-    if (raw && typeof raw === 'object' && (raw as { sig?: unknown }).sig === signature) {
-      const keys = (raw as { keys?: unknown }).keys;
-      if (Array.isArray(keys)) return new Set(keys.filter((k): k is string => typeof k === 'string'));
-    }
+    const menu = JSON.parse(localStorage.getItem(key) ?? 'null');
+    return Array.isArray(menu) && menu.length === 7 ? menu : null;
   } catch {
-    /* ignore and start with nothing ticked */
+    return null;
+  }
+}
+
+function loadTicks(storageKey: string): Set<string> {
+  try {
+    const keys: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
+    if (Array.isArray(keys)) return new Set(keys.filter((key): key is string => typeof key === 'string'));
+  } catch {
+    /* start with nothing ticked */
   }
   return new Set();
 }
 
-function ShoppingList({ week, oil }: { week: DayPlan[]; oil: OilLevel }) {
+function ShoppingList({ week, oil, storageKey }: { week: DayPlan[]; oil: OilLevel; storageKey: string }) {
   const list = useMemo(() => buildShoppingList(week, oil), [week, oil]);
-  const signature = useMemo(
-    () => list.groups.flatMap((g) => g.items.map((i) => `${i.key}=${i.quantity}`)).join('|'),
-    [list],
-  );
-  const [ticked, setTicked] = useState<Set<string>>(() => loadTicks(signature));
-  const [tickedFor, setTickedFor] = useState(signature);
-
-  // When the list changes (shuffle, oil level), start fresh instead of carrying over ticks for different amounts.
-  if (tickedFor !== signature) {
-    setTickedFor(signature);
-    setTicked(loadTicks(signature));
-  }
-
-  const total = list.groups.reduce((n, g) => n + g.items.length, 0);
+  const [savedTicks, setTicked] = useState(() => loadTicks(storageKey));
+  const items = list.groups.flatMap((group) => group.items);
+  const ticked = new Set(items.map((item) => `${item.key}=${item.quantity}`).filter((key) => savedTicks.has(key)));
+  const total = items.length;
 
   function persist(next: Set<string>) {
     setTicked(next);
     try {
-      localStorage.setItem(TICK_KEY, JSON.stringify({ sig: signature, keys: [...next] }));
+      localStorage.setItem(storageKey, JSON.stringify([...next]));
     } catch {
       /* ticks just won't persist */
     }
@@ -102,15 +101,19 @@ function ShoppingList({ week, oil }: { week: DayPlan[]; oil: OilLevel }) {
         <div key={group.section}>
           <h3>{group.section}</h3>
           <ul className="items">
-            {group.items.map((item) => (
-              <li key={item.key}>
-                <label className="check shop-item">
-                  <input type="checkbox" checked={ticked.has(item.key)} onChange={() => toggle(item.key)} />
-                  <span className={ticked.has(item.key) ? 'got' : undefined}>{item.name}</span>
-                </label>
-                <span>{item.quantity}</span>
-              </li>
-            ))}
+            {group.items.map((item) => {
+              const tickKey = `${item.key}=${item.quantity}`;
+              const checked = ticked.has(tickKey);
+              return (
+                <li key={item.key}>
+                  <label className="check shop-item">
+                    <input type="checkbox" checked={checked} onChange={() => toggle(tickKey)} />
+                    <span className={checked ? 'got' : undefined}>{item.name}</span>
+                  </label>
+                  <span>{item.quantity}</span>
+                </li>
+              );
+            })}
           </ul>
         </div>
       ))}
@@ -128,11 +131,19 @@ function ShoppingList({ week, oil }: { week: DayPlan[]; oil: OilLevel }) {
 
 export function Meals({ analysis }: { analysis: EligibleResult }) {
   const target = analysis.plan.dailyCalorieTarget;
-  const [seed, setSeed] = useState(1);
-  const [day, setDay] = useState(0);
+  const today = localDate();
+  const todayNumber = dayNumber(today);
+  const monday = todayNumber - ((todayNumber + 3) % 7 + 7) % 7;
+  const [weekOffset, setWeekOffset] = useState(0);
+  const start = monday + 7 * weekOffset;
+  const [selectedDate, setSelectedDate] = useState(today);
+  const selectedDay = dayNumber(selectedDate);
+  const day = selectedDay >= start && selectedDay < start + 7 ? selectedDay - start : 0;
+  const isToday = start + day === todayNumber;
+  const [menus, setMenus] = useState<Record<string, DayPlan[]>>({});
+  const [menuError, setMenuError] = useState(false);
   const [checkIns, setCheckIns] = useState(loadMealCheckIns);
   const [checkInError, setCheckInError] = useState(false);
-  const today = localDate();
 
   function checkIn(slot: MealSlot, name: string | null) {
     try {
@@ -154,13 +165,14 @@ export function Meals({ analysis }: { analysis: EligibleResult }) {
     }
   }
 
+  const menuKey = `fitplan.menu.v1:${dateAt(start)}:${target}:${oil}`;
   const week = useMemo(() => {
     try {
-      return planWeek(target, { seed, oilLevel: oil });
+      return menus[menuKey] ?? loadMenu(menuKey) ?? planWeek(target, { seed: start, oilLevel: oil });
     } catch {
       return null;
     }
-  }, [target, seed, oil]);
+  }, [menuKey, menus, start, target, oil]);
 
   if (!week) {
     return (
@@ -174,11 +186,40 @@ export function Meals({ analysis }: { analysis: EligibleResult }) {
   const plan = week[day]!;
   const gap = plan.deviationKcal;
 
+  function swap(slot: MealSlot) {
+    const replacement = swapMeal(plan, slot, oil);
+    if (replacement === plan) return;
+    const next = week!.map((entry, index) => index === day ? replacement : entry);
+    try {
+      localStorage.setItem(menuKey, JSON.stringify(next));
+      setMenus((previous) => ({ ...previous, [menuKey]: next }));
+      setMenuError(false);
+    } catch {
+      setMenuError(true);
+    }
+  }
+
   return (
     <>
       <section className="card">
         <h2>Your meal plan</h2>
         <p className="hint">Built around your daily target of {target} kcal.</p>
+        <div className="daypicker" role="group" aria-label="Week">
+          {[0, 1].map((offset) => (
+            <button
+              key={offset}
+              className={weekOffset === offset ? 'daybtn active' : 'daybtn'}
+              type="button"
+              aria-pressed={weekOffset === offset}
+              onClick={() => {
+                setWeekOffset(offset);
+                setSelectedDate(offset === 0 ? today : dateAt(monday + 7));
+              }}
+            >
+              {offset === 0 ? 'This week' : 'Next week'}
+            </button>
+          ))}
+        </div>
         <div className="daypicker" role="group" aria-label="Day">
           {week.map((_, i) => (
             <button
@@ -186,13 +227,13 @@ export function Meals({ analysis }: { analysis: EligibleResult }) {
               type="button"
               className={i === day ? 'daybtn active' : 'daybtn'}
               aria-pressed={i === day}
-              onClick={() => setDay(i)}
+              onClick={() => setSelectedDate(dateAt(start + i))}
             >
-              {dayLabel(i)}
+              {dayLabel(start + i, todayNumber)}
             </button>
           ))}
         </div>
-        <div key={`${day}-${seed}-${oil}`}>
+        <div key={`${menuKey}-${day}`}>
           <CalorieRing
             total={plan.totalKcal}
             target={plan.targetKcal}
@@ -225,13 +266,11 @@ export function Meals({ analysis }: { analysis: EligibleResult }) {
           ))}
         </div>
         <p className="hint">Oil is the biggest source of variation in Nigerian dishes. Choose Light if you cook with less oil.</p>
-        <button className="secondary" type="button" onClick={() => setSeed((s) => s + 1)}>
-          Shuffle meals
-        </button>
       </section>
 
+      {menuError && <p className="error" role="alert">Could not save the meal swap on this device.</p>}
       {checkInError && <p className="error" role="alert">Could not save your meal check-in.</p>}
-      <div className="meal-list" key={`${day}-${seed}-${oil}`}>
+      <div className="meal-list" key={`${menuKey}-${day}`}>
       {plan.meals.map((meal) => (
         <section className="card" key={meal.slot}>
           <h2>
@@ -239,7 +278,7 @@ export function Meals({ analysis }: { analysis: EligibleResult }) {
             {SLOT_LABEL[meal.slot]} <span className="kcal">{meal.kcal} kcal</span>
           </h2>
           <p className="meal-name">{meal.name}</p>
-          {day === 0 && (
+          {isToday && (
             <label>
               <input
                 type="checkbox"
@@ -250,6 +289,11 @@ export function Meals({ analysis }: { analysis: EligibleResult }) {
                 ? ` Logged: ${checkIns[`${today}:${meal.slot}`]}`
                 : ` Mark ${SLOT_LABEL[meal.slot].toLowerCase()} as followed`}
             </label>
+          )}
+          {start + day >= todayNumber && (!isToday || !checkIns[`${today}:${meal.slot}`]) && (
+            <button type="button" className="secondary" onClick={() => swap(meal.slot)}>
+              Swap {SLOT_LABEL[meal.slot].toLowerCase()}
+            </button>
           )}
           <ul className="items">
             {meal.items.map((item) => (
@@ -269,7 +313,7 @@ export function Meals({ analysis }: { analysis: EligibleResult }) {
       ))}
       </div>
 
-      <ShoppingList week={week} oil={oil} />
+      <ShoppingList key={menuKey} week={week} oil={oil} storageKey={`${TICK_KEY}:${menuKey}`} />
 
       <p className="hint">
         Calories are estimates. Most dishes are calculated from ingredient values, many taken from the FAO/INFOODS

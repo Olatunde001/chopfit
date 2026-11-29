@@ -47,6 +47,7 @@ export {
 export {
   planDay,
   planWeek,
+  swapMeal,
   TEMPLATES,
   type DayPlan,
   type MealSlot,

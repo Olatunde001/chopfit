@@ -12,6 +12,7 @@ import { Icon, type IconName } from './icons.tsx';
 import { Feedback } from './Feedback.tsx';
 import { Meals } from './Meals.tsx';
 import { Progress } from './Progress.tsx';
+import { localDate } from './mealCheckIns.ts';
 import { Workouts } from './Workouts.tsx';
 import { LocalWeightRepository } from './repository.ts';
 import { SyncedWeightRepository } from './sync.ts';
@@ -32,6 +33,7 @@ interface FormState {
   weightKg: string;
   activity: ActivityLevel;
   target: string;
+  planStartedOn?: string;
 }
 
 const STORAGE_KEY = 'fitplan.profile.v1';
@@ -140,8 +142,15 @@ export function App() {
         form.target.trim() === '' ? {} : { targetWeightKg: Number(form.target) },
       );
       setResult(res);
-      saveForm(form);
-      setSaved(form);
+      const previous = savedAnalysis?.eligible ? savedAnalysis.plan : null;
+      const sameGoal = res.eligible && previous
+        && res.plan.direction === previous.direction
+        && res.plan.planTargetKg === previous.planTargetKg
+        && res.plan.weeklyRateKg === previous.weeklyRateKg
+        && Number(form.weightKg) === Number(saved?.weightKg);
+      const next = { ...form, planStartedOn: (sameGoal && saved?.planStartedOn) || localDate() };
+      saveForm(next);
+      setSaved(next);
     } catch (err) {
       setResult(null);
       setError(err instanceof ValidationError ? err.message : 'Something went wrong. Please check your entries.');
@@ -195,7 +204,7 @@ export function App() {
           ) : !savedAnalysis.eligible ? (
             <Results result={savedAnalysis} />
           ) : (
-            <Progress key={syncVersion} analysis={savedAnalysis} currentWeightKg={Number(saved?.weightKg)} repo={repo} />
+            <Progress key={syncVersion} analysis={savedAnalysis} currentWeightKg={Number(saved?.weightKg)} planStartedOn={saved?.planStartedOn} repo={repo} />
           )}
         </div>
       )}
@@ -302,18 +311,15 @@ function Results({ result, weightKg }: { result: AnalysisResult; weightKg?: numb
   }
 
   const { plan } = result;
-  const toChange = result.kgToHealthyRange;
-  const headline =
-    toChange > 0
-      ? `Lose ${toChange} kg to reach a healthy weight`
-      : toChange < 0
-        ? `Gain ${Math.abs(toChange)} kg to reach a healthy weight`
-        : 'You are within a healthy weight range';
+  const headline = plan.direction === 'maintain'
+    ? `Your goal is to maintain ${plan.planTargetKg} kg`
+    : `Your goal is ${plan.planTargetKg} kg`;
 
   return (
     <div className="results">
       <section className="card feature" aria-live="polite">
         <h2>{headline}</h2>
+        <p className="hint">BMI reference range for your height</p>
         <BmiScale bmi={result.bmi} statusLabel={STATUS_LABEL[result.status]} />
         {weightKg !== undefined && Number.isFinite(weightKg) && (
           <WeightRange

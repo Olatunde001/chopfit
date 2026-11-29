@@ -8,6 +8,7 @@ import {
   getIngredient,
   planDay,
   planWeek,
+  swapMeal,
   recipeKcal,
   recipeKcalPer100g,
 } from '../src/index.ts';
@@ -144,4 +145,17 @@ test('a week does not repeat a main meal on consecutive days where alternatives 
 test('out-of-range targets are rejected', () => {
   assert.throws(() => planDay(300), RangeError);
   assert.throws(() => planDay(Number.NaN), RangeError);
+});
+
+test('swapping a meal keeps the other meals and updates the daily totals', () => {
+  for (const oil of ['regular', 'light'] as const) {
+    const [day] = planWeek(1900, { seed: 20785, oilLevel: oil });
+    const breakfast = day.meals.find((meal) => meal.slot === 'breakfast');
+    const next = swapMeal(day, 'breakfast', oil);
+
+    assert.notEqual(next.meals.find((meal) => meal.slot === 'breakfast')?.templateId, breakfast?.templateId);
+    assert.deepEqual(next.meals.filter((meal) => meal.slot !== 'breakfast'), day.meals.filter((meal) => meal.slot !== 'breakfast'));
+    assert.equal(next.totalKcal, next.meals.reduce((sum, meal) => sum + meal.kcal, 0));
+    assert.equal(next.deviationKcal, next.totalKcal - next.targetKcal);
+  }
 });

@@ -28,21 +28,20 @@ const STATUS_BADGE: Record<string, string> = {
 interface Props {
   analysis: EligibleResult;
   currentWeightKg: number;
+  planStartedOn?: string;
   repo: WeightRepository;
 }
 
-function PlanCheck({ analysis, entries, currentWeightKg }: { analysis: EligibleResult; entries: WeightEntry[]; currentWeightKg: number }) {
+function PlanCheck({ analysis, entries, currentWeightKg, planStartedOn }: Omit<Props, 'repo'> & { entries: WeightEntry[] }) {
   const { plan } = analysis;
-  const first = entries[0];
   const last = entries[entries.length - 1];
-  const expected = first && last ? expectedWeightKg(first.date, first.weightKg, last.date, {
-    direction: plan.direction,
-    planTargetKg: plan.planTargetKg,
-    plannedWeeklyRateKg: plan.weeklyRateKg,
-  }) : null;
-  const gap = !last || expected === null ? null : Math.round((last.weightKg - expected) * 10) / 10;
-  // For a loss plan, being below the expected line is ahead; for a gain plan, above it.
-  const ahead = gap === null ? null : plan.direction === 'lose' ? gap <= 0 : gap >= 0;
+  const expected = last && planStartedOn && last.date > planStartedOn ? expectedWeightKg(
+    planStartedOn, currentWeightKg, last.date, {
+      direction: plan.direction,
+      planTargetKg: plan.planTargetKg,
+      plannedWeeklyRateKg: plan.weeklyRateKg,
+    },
+  ) : null;
 
   const { weekStart } = currentWeek();
   const today = localDate();
@@ -71,26 +70,24 @@ function PlanCheck({ analysis, entries, currentWeightKg }: { analysis: EligibleR
           <div className="value">{mealsFollowed}</div>
           <p className="label">Meals marked as followed this week</p>
         </div>
-        {last && expected !== null && gap !== null && (
+        {last && expected !== null && (
           <div className="stat">
             <div className="value">{expected} kg</div>
             <p className="label">Plan expects by {formatDate(last.date)}</p>
           </div>
         )}
       </div>
-      {expected !== null && gap !== null && (
-        <p className="gap-note">
-          {Math.abs(gap) < 0.3
-            ? 'Your latest weight is right on the plan.'
-            : `Your latest weight is ${Math.abs(gap)} kg ${ahead ? 'ahead of' : 'behind'} the plan.`}{' '}
-          The plan is a guide: weight moves up and down day to day, so look at the weekly trend.
-        </p>
+      {expected !== null && (
+        <p className="gap-note">This estimate starts from your plan date. Use your trend to put individual weigh-ins in context.</p>
+      )}
+      {plan.direction === 'maintain' && (
+        <p className="gap-note">For maintenance, look at how your weight trends around your goal over time.</p>
       )}
     </section>
   );
 }
 
-export function Progress({ analysis, currentWeightKg, repo }: Props) {
+export function Progress({ analysis, currentWeightKg, planStartedOn, repo }: Props) {
   const [entries, setEntries] = useState<WeightEntry[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [date, setDate] = useState(localDate);
@@ -112,12 +109,12 @@ export function Progress({ analysis, currentWeightKg, repo }: Props) {
 
   const summary = useMemo(
     () =>
-      summariseProgress(entries, {
+      summariseProgress(planStartedOn ? entries.filter((entry) => entry.date >= planStartedOn) : entries, {
         direction: analysis.plan.direction,
         planTargetKg: analysis.plan.planTargetKg,
         plannedWeeklyRateKg: analysis.plan.weeklyRateKg,
       }),
-    [entries, analysis],
+    [entries, analysis, planStartedOn],
   );
 
   async function onSubmit(e: FormEvent) {
@@ -194,12 +191,12 @@ export function Progress({ analysis, currentWeightKg, repo }: Props) {
           )}
           <div className="stats">
             <div className="stat">
-              <div className="value">{summary.latestKg} kg</div>
+              <div className="value">{entries[entries.length - 1]?.weightKg} kg</div>
               <p className="label">Latest</p>
             </div>
             <div className="stat">
               <div className="value">{change === null ? '—' : `${signed(change)} kg`}</div>
-              <p className="label">Since first entry</p>
+              <p className="label">{planStartedOn ? 'Since first weigh-in on this plan' : 'Since first entry'}</p>
             </div>
             <div className="stat">
               <div className="value">{rate === null ? '—' : `${signed(rate)} kg`}</div>
@@ -215,7 +212,7 @@ export function Progress({ analysis, currentWeightKg, repo }: Props) {
         </section>
       )}
 
-      <PlanCheck analysis={analysis} entries={entries} currentWeightKg={currentWeightKg} />
+      <PlanCheck analysis={analysis} entries={entries} currentWeightKg={currentWeightKg} planStartedOn={planStartedOn} />
 
       {loaded && entries.length > 0 && (
         <section className="card">

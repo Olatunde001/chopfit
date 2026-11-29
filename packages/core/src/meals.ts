@@ -241,3 +241,22 @@ export function planWeek(targetKcal: number, options: PlanOptions = {}): DayPlan
   }
   return days;
 }
+
+/** Replace only the chosen slot, keeping its current energy estimate as the sizing target. */
+export function swapMeal(plan: DayPlan, slot: MealSlot, oil: OilLevel): DayPlan {
+  const current = plan.meals.find((meal) => meal.slot === slot);
+  if (!current) return plan;
+  const used = new Set(plan.meals.map((meal) => meal.templateId));
+  const candidates = TEMPLATES.filter((template) => template.slots.includes(slot) && !used.has(template.id))
+    .map((template) => bestScale(template, slot, current.kcal, oil))
+    .sort((a, b) => Math.abs(a.kcal - current.kcal) - Math.abs(b.kcal - current.kcal));
+  const replacement = candidates[0];
+  if (!replacement) return plan;
+  const totalKcal = plan.totalKcal - current.kcal + replacement.kcal;
+  return {
+    ...plan,
+    meals: plan.meals.map((meal) => meal.slot === slot ? replacement : meal),
+    totalKcal,
+    deviationKcal: totalKcal - plan.targetKcal,
+  };
+}
