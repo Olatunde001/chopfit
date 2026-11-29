@@ -1,0 +1,20 @@
+{
+  "name": "@mealprep/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/main.tsx --bundle --minify --jsx=automatic --target=es2020 --alias:@mealprep/core=../../packages/core/src/index.ts --outfile=dist/app.js && cp public/index.html dist/index.html && cp src/styles.css dist/styles.css",
+    "dev": "esbuild src/main.tsx --bundle --jsx=automatic --alias:@mealprep/core=../../packages/core/src/index.ts --outfile=dist/app.js --servedir=dist"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "@mealprep/core": "0.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0"
+  }
+}

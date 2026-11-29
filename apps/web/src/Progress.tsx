@@ -1,0 +1,249 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  expectedWeightKg,
+  planWorkoutWeek,
+  summariseProgress,
+  ValidationError,
+  type EligibleResult,
+  type WeightEntry,
+} from '@mealprep/core';
+import { EmptyState } from './art.tsx';
+import { ProgressRing } from './diagrams.tsx';
+import type { WeightRepository } from './repository.ts';
+import { WeightChart, formatDate } from './WeightChart.tsx';
+import { currentWeek, loadDone, loadSettings } from './Workouts.tsx';
+
+import { loadMealCheckIns, localDate } from './mealCheckIns.ts';
+
+const STATUS_BADGE: Record<string, string> = {
+  on_track: 'On track',
+  slower_than_plan: 'Slower than plan',
+  stalled: 'Stalled',
+  wrong_direction: 'Off course',
+  too_fast: 'Too fast',
+  drifting: 'Drifting',
+  insufficient_data: 'Building data',
+};
+
+interface Props {
+  analysis: EligibleResult;
+  currentWeightKg: number;
+  repo: WeightRepository;
+}
+
+function PlanCheck({ analysis, entries, currentWeightKg }: { analysis: EligibleResult; entries: WeightEntry[]; currentWeightKg: number }) {
+  const { plan } = analysis;
+  const first = entries[0];
+  const last = entries[entries.length - 1];
+  const expected = first && last ? expectedWeightKg(first.date, first.weightKg, last.date, {
+    direction: plan.direction,
+    planTargetKg: plan.planTargetKg,
+    plannedWeeklyRateKg: plan.weeklyRateKg,
+  }) : null;
+  const gap = !last || expected === null ? null : Math.round((last.weightKg - expected) * 10) / 10;
+  // For a loss plan, being below the expected line is ahead; for a gain plan, above it.
+  const ahead = gap === null ? null : plan.direction === 'lose' ? gap <= 0 : gap >= 0;
+
+  const { weekStart } = currentWeek();
+  const today = localDate();
+  const mealsFollowed = Object.keys(loadMealCheckIns()).filter((key) => {
+    const date = key.slice(0, 10);
+    return date >= weekStart && date <= today;
+  }).length;
+  const done = loadDone();
+  const week = planWorkoutWeek({ ...loadSettings(), weightKg: currentWeightKg, goal: plan.direction });
+  const planned = week.days.map((d, i) => (d ? i : -1)).filter((i) => i >= 0);
+  const completed = planned.filter((i) => done.has(`${weekStart}:${i}`)).length;
+
+  return (
+    <section className="card feature">
+      <h2>Plan check</h2>
+      <div className="stats">
+        <div className="stat">
+          <div className="value">{plan.dailyCalorieTarget} kcal</div>
+          <p className="label">Daily eating target</p>
+        </div>
+        <div className="stat">
+          <div className="value">{completed} of {planned.length}</div>
+          <p className="label">Workouts done this week</p>
+        </div>
+        <div className="stat">
+          <div className="value">{mealsFollowed}</div>
+          <p className="label">Meals marked as followed this week</p>
+        </div>
+        {last && expected !== null && gap !== null && (
+          <div className="stat">
+            <div className="value">{expected} kg</div>
+            <p className="label">Plan expects by {formatDate(last.date)}</p>
+          </div>
+        )}
+      </div>
+      {expected !== null && gap !== null && (
+        <p className="gap-note">
+          {Math.abs(gap) < 0.3
+            ? 'Your latest weight is right on the plan.'
+            : `Your latest weight is ${Math.abs(gap)} kg ${ahead ? 'ahead of' : 'behind'} the plan.`}{' '}
+          The plan is a guide: weight moves up and down day to day, so look at the weekly trend.
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function Progress({ analysis, currentWeightKg, repo }: Props) {
+  const [entries, setEntries] = useState<WeightEntry[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [date, setDate] = useState(localDate);
+  const [weight, setWeight] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    repo.list().then((list) => {
+      if (!cancelled) {
+        setEntries(list);
+        setLoaded(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [repo]);
+
+  const summary = useMemo(
+    () =>
+      summariseProgress(entries, {
+        direction: analysis.plan.direction,
+        planTargetKg: analysis.plan.planTargetKg,
+        plannedWeeklyRateKg: analysis.plan.weeklyRateKg,
+      }),
+    [entries, analysis],
+  );
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (weight.trim() === '') {
+      setError('Please enter your weight.');
+      return;
+    }
+    try {
+      await repo.upsert({ date, weightKg: Number(weight) });
+      setEntries(await repo.list());
+      setWeight('');
+    } catch (err) {
+      setError(err instanceof ValidationError ? err.message : 'Could not save this entry.');
+    }
+  }
+
+  async function onDelete(id: string) {
+    await repo.remove(id);
+    setEntries(await repo.list());
+  }
+
+  const rate = summary.recentWeeklyRateKg;
+  const change = summary.changeKg;
+  const signed = (n: number) => `${n > 0 ? '+' : ''}${n}`;
+
+  return (
+    <>
+      <form className="card" onSubmit={onSubmit} noValidate>
+        <h2>Log your weight</h2>
+        <div className="grid">
+          <div>
+            <label htmlFor="log-date">Date</label>
+            <input id="log-date" type="date" value={date} max={localDate()} onChange={(e) => setDate(e.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="log-weight">Weight (kg)</label>
+            <input
+              id="log-weight"
+              inputMode="decimal"
+              placeholder={entries.length === 0 ? String(currentWeightKg) : String(entries[entries.length - 1]?.weightKg ?? '')}
+              value={weight}
+              onChange={(e) => setWeight(e.target.value)}
+            />
+          </div>
+        </div>
+        <p className="hint">Logging a date that already has an entry replaces it.</p>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="primary" type="submit">Save entry</button>
+      </form>
+
+      {loaded && entries.length === 0 && (
+        <EmptyState kind="progress" title="No weigh-ins yet">
+          Save your first weight above. Your chart and weekly trend appear here.
+        </EmptyState>
+      )}
+
+      {loaded && entries.length > 0 && (
+        <section className="card" aria-live="polite">
+          <h2>
+            Your progress{' '}
+            <span className={`badge status-${summary.status}`}>{STATUS_BADGE[summary.status]}</span>
+          </h2>
+          <p>{summary.message}</p>
+          {summary.fractionComplete !== null && (
+            <div className="ring-card">
+              <ProgressRing fraction={summary.fractionComplete} caption={`of the way to ${analysis.plan.planTargetKg} kg`} />
+              <p className="ring-caption">
+                <strong>{Math.round(summary.fractionComplete * 100)}% of the way</strong>
+                <span>to your {analysis.plan.planTargetKg} kg target</span>
+              </p>
+            </div>
+          )}
+          <div className="stats">
+            <div className="stat">
+              <div className="value">{summary.latestKg} kg</div>
+              <p className="label">Latest</p>
+            </div>
+            <div className="stat">
+              <div className="value">{change === null ? '—' : `${signed(change)} kg`}</div>
+              <p className="label">Since first entry</p>
+            </div>
+            <div className="stat">
+              <div className="value">{rate === null ? '—' : `${signed(rate)} kg`}</div>
+              <p className="label">Per week (last 4 weeks)</p>
+            </div>
+          </div>
+          <WeightChart
+            entries={entries}
+            targetKg={analysis.plan.planTargetKg}
+            healthyMinKg={analysis.healthyRange.minKg}
+            healthyMaxKg={analysis.healthyRange.maxKg}
+          />
+        </section>
+      )}
+
+      <PlanCheck analysis={analysis} entries={entries} currentWeightKg={currentWeightKg} />
+
+      {loaded && entries.length > 0 && (
+        <section className="card">
+          <h2>History</h2>
+          <table className="history">
+            <thead>
+              <tr>
+                <th scope="col">Date</th>
+                <th scope="col">Weight</th>
+                <th scope="col"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...entries].reverse().map((e) => (
+                <tr key={e.id}>
+                  <td>{formatDate(e.date)} {e.date.slice(0, 4)}</td>
+                  <td>{e.weightKg} kg</td>
+                  <td>
+                    <button className="link" type="button" onClick={() => onDelete(e.id)} aria-label={`Delete entry for ${formatDate(e.date)}`}>
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+    </>
+  );
+}

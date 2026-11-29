@@ -1,0 +1,4 @@
+node_modules
+apps/web/dist
+.vercel
+.DS_Store

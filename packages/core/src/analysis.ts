@@ -1,0 +1,241 @@
+import type {
+  ActivityLevel,
+  AnalyseOptions,
+  AnalysisResult,
+  Direction,
+  HealthyRange,
+  Plan,
+  Profile,
+  Warning,
+  WeightStatus,
+} from './types.ts';
+
+// ---- Constants ---------------------------------------------------------
+
+const HEALTHY_BMI_MIN = 18.5;
+const HEALTHY_BMI_MAX = 24.9;
+
+/** Approximate energy content of 1 kg of body weight change. */
+const KCAL_PER_KG = 7700;
+
+/** Minimum daily intake the app will ever recommend without professional supervision. */
+const CALORIE_FLOOR = { male: 1500, female: 1200 } as const;
+
+const ACTIVITY_MULTIPLIER: Record<ActivityLevel, number> = {
+  sedentary: 1.2,
+  light: 1.375,
+  moderate: 1.55,
+  active: 1.725,
+  very_active: 1.9,
+};
+
+const MAX_LOSS_KG_PER_WEEK = 1;
+const MIN_LOSS_KG_PER_WEEK = 0.25;
+const GAIN_KG_PER_WEEK = 0.25;
+
+// ---- Helpers -----------------------------------------------------------
+
+export class ValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ValidationError';
+  }
+}
+
+const round1 = (n: number): number => Math.round(n * 10) / 10;
+
+function assertRange(name: string, value: number, min: number, max: number): void {
+  if (!Number.isFinite(value) || value < min || value > max) {
+    throw new ValidationError(`${name} must be a number between ${min} and ${max}.`);
+  }
+}
+
+function validate(profile: Profile): void {
+  assertRange('Age', profile.ageYears, 0, 120);
+  assertRange('Height (cm)', profile.heightCm, 100, 250);
+  assertRange('Weight (kg)', profile.weightKg, 30, 400);
+}
+
+// ---- Core calculations -------------------------------------------------
+
+export function calculateBmi(weightKg: number, heightCm: number): number {
+  const m = heightCm / 100;
+  return round1(weightKg / (m * m));
+}
+
+export function classifyBmi(bmi: number): WeightStatus {
+  if (bmi < HEALTHY_BMI_MIN) return 'underweight';
+  if (bmi <= HEALTHY_BMI_MAX) return 'healthy';
+  if (bmi < 30) return 'overweight';
+  return 'obese';
+}
+
+export function healthyWeightRange(heightCm: number): HealthyRange {
+  const m2 = (heightCm / 100) ** 2;
+  return {
+    // Round the lower bound up and the upper bound down so the range never overstates what is healthy.
+    minKg: Math.ceil(HEALTHY_BMI_MIN * m2 * 10) / 10,
+    maxKg: Math.floor(HEALTHY_BMI_MAX * m2 * 10) / 10,
+  };
+}
+
+/** Mifflin-St Jeor basal metabolic rate (kcal/day). */
+export function calculateBmr(p: Pick<Profile, 'sex' | 'weightKg' | 'heightCm' | 'ageYears'>): number {
+  const base = 10 * p.weightKg + 6.25 * p.heightCm - 5 * p.ageYears;
+  return Math.round(base + (p.sex === 'male' ? 5 : -161));
+}
+
+export function calculateMaintenanceKcal(profile: Profile): number {
+  return Math.round(calculateBmr(profile) * ACTIVITY_MULTIPLIER[profile.activityLevel]);
+}
+
+// ---- Analysis ----------------------------------------------------------
+
+export function analyse(profile: Profile, options: AnalyseOptions = {}): AnalysisResult {
+  validate(profile);
+
+  if (profile.ageYears < 18) {
+    return {
+      eligible: false,
+      reason: 'under_18',
+      message:
+        'Weight targets and calorie plans are only available to users aged 18 and over. ' +
+        'Please speak with a doctor or registered dietitian for guidance.',
+    };
+  }
+
+  if (options.targetWeightKg !== undefined) {
+    assertRange('Target weight (kg)', options.targetWeightKg, 30, 400);
+  }
+
+  const bmi = calculateBmi(profile.weightKg, profile.heightCm);
+  const status = classifyBmi(bmi);
+  const healthyRange = healthyWeightRange(profile.heightCm);
+  const warnings: Warning[] = [
+    {
+      code: 'bmi_limitations',
+      message:
+        'BMI is a general screening measure. It can misjudge very muscular people and varies across ethnic groups.',
+    },
+  ];
+
+  // kg to lose (+) or gain (-) to reach the healthy range
+  let kgToHealthyRange = 0;
+  if (profile.weightKg > healthyRange.maxKg) kgToHealthyRange = profile.weightKg - healthyRange.maxKg;
+  else if (profile.weightKg < healthyRange.minKg) kgToHealthyRange = profile.weightKg - healthyRange.minKg;
+
+  // Decide the plan target. A user target below the healthy range is never used as-is.
+  let planTargetKg: number;
+  if (options.targetWeightKg === undefined) {
+    planTargetKg = Math.min(Math.max(profile.weightKg, healthyRange.minKg), healthyRange.maxKg);
+  } else if (options.targetWeightKg < healthyRange.minKg) {
+    planTargetKg = healthyRange.minKg;
+    warnings.push({
+      code: 'target_below_healthy_range',
+      message: `Your target is below the healthy range for your height (${healthyRange.minKg}–${healthyRange.maxKg} kg). The plan works towards ${healthyRange.minKg} kg instead.`,
+    });
+    warnings.push({
+      code: 'consult_professional',
+      message: 'If you want to go below this range, please consult a doctor or registered dietitian first.',
+    });
+  } else {
+    planTargetKg = options.targetWeightKg;
+    if (planTargetKg > healthyRange.maxKg) {
+      warnings.push({
+        code: 'target_above_healthy_range',
+        message: `Your target is above the healthy range (${healthyRange.minKg}–${healthyRange.maxKg} kg). It can work as a first milestone.`,
+      });
+    }
+  }
+
+  const maintenance = calculateMaintenanceKcal(profile);
+  const bmr = calculateBmr(profile);
+  const delta = round1(planTargetKg - profile.weightKg);
+  const direction: Direction = delta < 0 ? 'lose' : delta > 0 ? 'gain' : 'maintain';
+
+  const plan = buildPlan({ profile, direction, delta, planTargetKg, maintenance, warnings });
+
+  return {
+    eligible: true,
+    bmi,
+    status,
+    healthyRange,
+    kgToHealthyRange: round1(kgToHealthyRange),
+    bmrKcal: bmr,
+    maintenanceKcal: maintenance,
+    plan,
+    warnings,
+  };
+}
+
+function buildPlan(args: {
+  profile: Profile;
+  direction: Direction;
+  delta: number;
+  planTargetKg: number;
+  maintenance: number;
+  warnings: Warning[];
+}): Plan {
+  const { profile, direction, delta, planTargetKg, maintenance, warnings } = args;
+
+  if (direction === 'maintain') {
+    return {
+      direction,
+      planTargetKg,
+      kgToChange: 0,
+      weeklyRateKg: 0,
+      dailyCalorieAdjustment: 0,
+      dailyCalorieTarget: maintenance,
+      estimatedWeeks: 0,
+    };
+  }
+
+  const floor = CALORIE_FLOOR[profile.sex];
+  let rate: number;
+  let adjustment: number;
+
+  if (direction === 'lose') {
+    // 0.75% of body weight per week, bounded to 0.25–1 kg.
+    rate = Math.min(MAX_LOSS_KG_PER_WEEK, Math.max(MIN_LOSS_KG_PER_WEEK, profile.weightKg * 0.0075));
+    adjustment = -Math.round((rate * KCAL_PER_KG) / 7);
+
+    if (maintenance + adjustment < floor) {
+      const available = maintenance - floor;
+      if (available <= 0) {
+        warnings.push({
+          code: 'calorie_floor_prevents_progress',
+          message:
+            'Your estimated maintenance calories are at or below the minimum safe intake, so the app cannot set a deficit. Please consult a professional.',
+        });
+        return {
+          direction,
+          planTargetKg,
+          kgToChange: Math.abs(delta),
+          weeklyRateKg: 0,
+          dailyCalorieAdjustment: 0,
+          dailyCalorieTarget: Math.max(maintenance, floor),
+          estimatedWeeks: 0,
+        };
+      }
+      adjustment = -available;
+      rate = (available * 7) / KCAL_PER_KG;
+      warnings.push({
+        code: 'calorie_floor_applied',
+        message: `Daily calories are held at the minimum safe level of ${floor} kcal, so progress will be slower.`,
+      });
+    }
+  } else {
+    rate = GAIN_KG_PER_WEEK;
+    adjustment = Math.round((rate * KCAL_PER_KG) / 7);
+  }
+
+  return {
+    direction,
+    planTargetKg,
+    kgToChange: Math.abs(delta),
+    weeklyRateKg: Math.round(rate * 100) / 100,
+    dailyCalorieAdjustment: adjustment,
+    dailyCalorieTarget: maintenance + adjustment,
+    estimatedWeeks: Math.ceil(Math.abs(delta) / rate),
+  };
+}
