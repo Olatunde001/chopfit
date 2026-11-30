@@ -191,7 +191,7 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     page.setDefaultTimeout(5000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.clock.setFixedTime(new Date('2026-11-29T12:00:00Z'));
+    await page.clock.install({ time: new Date('2026-11-29T12:00:00Z') });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.getByRole('heading', { name: 'Welcome to ChopFit' }).waitFor();
     await page.getByRole('button', { name: 'Continue as guest' }).click();
@@ -230,8 +230,46 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     const recent = page.getByLabel('Log a recent meal again');
     await recent.selectOption({ label: 'Beans and dodo · one bowl' });
     await openTab('Workouts');
-    const workout = await page.locator('#panel-workouts .meal-name').first().evaluate((node) => node.firstChild.textContent.trim());
-    await page.getByRole('checkbox', { name: "Mark Monday's session as done" }).check();
+    const monday = page.locator('#panel-workouts section').filter({ has: page.getByRole('heading', { name: /^Monday/ }) });
+    const workout = await monday.locator('.meal-name').evaluate((node) => node.firstChild.textContent.trim());
+    await monday.getByText(/^Preview .* exercises$/).click();
+    await monday.getByText('Bodyweight squat', { exact: true }).click();
+    await monday.getByRole('button', { name: 'Position 2' }).click();
+    await monday.getByRole('img', { name: 'Bodyweight squat: Sit hips down and back' }).waitFor();
+
+    const startWorkout = monday.getByRole('button', { name: "Start Monday's workout" });
+    await startWorkout.click();
+    const player = page.getByRole('dialog');
+    const timer = player.getByRole('timer', { name: 'Time remaining' });
+    assert.equal(await timer.innerText(), '5:00');
+    await player.getByRole('button', { name: 'Start timer' }).click();
+    await page.clock.fastForward(10_000);
+    await player.getByRole('button', { name: 'Pause timer' }).click();
+    assert.match(await timer.innerText(), /^4:[45]\d$/);
+    await player.getByRole('button', { name: 'Resume timer' }).click();
+    await page.clock.fastForward(300_000);
+    await player.getByText('Time is up.', { exact: true }).waitFor();
+
+    await player.getByRole('button', { name: 'Next exercise' }).click();
+    await player.getByRole('heading', { name: 'Bodyweight squat' }).waitFor();
+    await player.getByRole('button', { name: 'Finish set' }).click();
+    await player.getByRole('heading', { name: 'Rest between sets' }).waitFor();
+    assert.equal(await timer.innerText(), '1:00');
+    await page.keyboard.press('Escape');
+    await player.getByRole('heading', { name: 'End this workout?' }).waitFor();
+    await player.getByRole('button', { name: 'Keep going' }).click();
+    await player.getByRole('button', { name: 'Next set' }).click();
+    await player.getByText('Set 2 of 2', { exact: true }).waitFor();
+    for (let exercise = 0; exercise < 3; exercise += 1) {
+      await player.getByRole('button', { name: 'Next exercise' }).click();
+      await player.getByRole('button', { name: 'Finish set' }).click();
+      await player.getByRole('button', { name: 'Next set' }).click();
+    }
+    await player.getByRole('button', { name: 'Next exercise' }).click();
+    await player.getByRole('button', { name: 'Finish workout' }).click();
+    await player.getByRole('button', { name: 'Save workout' }).click();
+    await player.waitFor({ state: 'hidden' });
+    assert.equal(await monday.getByRole('checkbox').isChecked(), true);
     await page.locator('#w-setting').selectOption('gym');
     await page.reload();
     await openTab('Progress');

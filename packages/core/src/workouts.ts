@@ -40,6 +40,7 @@ export interface PlannedBlock {
   prescription: string;
   minutes: number;
   kcal: number;
+  effort: { type: 'timed'; seconds: number } | { type: 'reps'; sets: number; reps: number } | { type: 'hold'; sets: number; seconds: number };
 }
 
 export interface PlannedSession {
@@ -254,6 +255,7 @@ function planBlock(block: Block, o: WorkoutOptions, goal: Direction): PlannedBlo
       name: exercise.name,
       ...(exercise.cue ? { cue: exercise.cue } : {}),
       prescription: `${minutes} min`,
+      effort: { type: 'timed', seconds: minutes * 60 },
       minutes,
       kcal: burn(exercise.met, weightKg, minutes),
     };
@@ -262,15 +264,15 @@ function planBlock(block: Block, o: WorkoutOptions, goal: Direction): PlannedBlo
   // Strength block: level sets the volume; a "gain" goal adds a set (capped at 5).
   const sets = Math.min(5, LEVEL_SETS[o.level] + (goal === 'gain' && o.level !== 'beginner' ? 1 : 0));
   const minutes = sets * MIN_SETS_TIME;
-  const work =
-    block.seconds !== undefined
-      ? `${sets} × ${o.level === 'beginner' ? Math.max(20, block.seconds - 10) : block.seconds} sec`
-      : `${sets} × ${o.level === 'beginner' ? Math.max(8, (block.reps ?? 10) - 2) : (block.reps ?? 10)}`;
+  const reps = o.level === 'beginner' ? Math.max(8, (block.reps ?? 10) - 2) : (block.reps ?? 10);
+  const seconds = block.seconds === undefined ? undefined
+    : o.level === 'beginner' ? Math.max(20, block.seconds - 10) : block.seconds;
   return {
     exerciseId: exercise.id,
     name: exercise.name,
     ...(exercise.cue ? { cue: exercise.cue } : {}),
-    prescription: work,
+    prescription: seconds === undefined ? `${sets} × ${reps}` : `${sets} × ${seconds} sec`,
+    effort: seconds === undefined ? { type: 'reps', sets, reps } : { type: 'hold', sets, seconds },
     minutes,
     kcal: burn(exercise.met, weightKg, minutes),
   };
@@ -287,6 +289,7 @@ function planSession(id: SessionId, o: WorkoutOptions, goal: Direction): Planned
       name: e.name,
       ...(e.cue ? { cue: e.cue } : {}),
       prescription: `${minutes} min`,
+      effort: { type: 'timed', seconds: minutes * 60 },
       minutes,
       kcal: burn(e.met, o.weightKg, minutes),
     };

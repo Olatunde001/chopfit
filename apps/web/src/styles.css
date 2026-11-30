@@ -581,3 +581,23 @@ button.app-top-action { display: inline-flex; align-items: center; justify-conte
 .tab-illustration-progress .needle { animation-iteration-count: 1; }
 @keyframes tab-lift { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-4px); } }
 @keyframes tab-settle { 0% { transform: scale(.82); } 65% { transform: scale(1.08); } 100% { transform: scale(1); } }
+
+.workout-preview { margin: 14px 0; }
+.workout-preview summary { cursor: pointer; padding: 10px 0; font-weight: 700; }
+.exercise-preview { border-top: 1px solid var(--border); }
+.exercise-preview summary span:last-child { display: block; padding-inline-start: 17px; color: var(--muted); font-size: .88rem; font-weight: 400; }
+.exercise-demo { margin: 0 0 12px; text-align: center; }
+.exercise-demo canvas { display: block; width: min(100%, 250px); height: auto; margin: 0 auto 8px; border-radius: 14px; background: #e4efe5; }
+.exercise-demo figcaption { font-weight: 600; }
+.exercise-poses, .workout-controls, .workout-player-header { display: flex; align-items: center; gap: 8px; }
+.exercise-poses { justify-content: center; margin-top: 8px; }
+.exercise-poses button { width: auto; margin: 0; min-height: 44px; }
+.exercise-poses button[aria-pressed="true"] { background: var(--brand); color: var(--brand-contrast); }
+dialog.workout-player { position: fixed; width: min(540px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; margin: auto; color: var(--text); }
+.workout-player::backdrop { background: rgb(0 0 0 / .65); }
+.workout-player-header { justify-content: space-between; }
+.workout-player-header button { min-height: 44px; }
+.workout-player progress { width: 100%; accent-color: var(--brand); margin-bottom: 12px; }
+.workout-timer { font-size: 2rem; font-weight: 750; font-variant-numeric: tabular-nums; margin: 8px 0; }
+.workout-player [role="status"]:empty { display: none; }
+.workout-controls button { margin: 8px 0 0; }

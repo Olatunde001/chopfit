@@ -10,6 +10,8 @@ import {
 } from '@mealprep/core';
 import { KIND_ICON, WeekBars, type SessionKind, type WeekDay } from './diagrams.tsx';
 import { Icon } from './icons.tsx';
+import { ExerciseDemo } from './ExerciseDemo.tsx';
+import { WorkoutPlayer } from './WorkoutPlayer.tsx';
 
 const SETTINGS_KEY = 'fitplan.workout.settings.v1';
 const DONE_KEY = 'fitplan.workout.done.v1';
@@ -126,7 +128,8 @@ export function WorkoutSettingsFields({ settings, onChange }: {
 
 export function Workouts({ analysis, weightKg }: { analysis: EligibleResult; weightKg: number }) {
   const [settings, setSettings] = useState<Settings>(loadSettings);
-  const [done, setDone] = useState<Set<string>>(loadDone);
+  const [done, setDone] = useState(loadDone);
+  const [activeWorkout, setActiveWorkout] = useState<{ dayIndex: number; weekStart: string; session: PlannedSession } | null>(null);
   const { weekStart, todayIndex } = currentWeek();
 
   const week = useMemo(
@@ -145,13 +148,13 @@ export function Workouts({ analysis, weightKg }: { analysis: EligibleResult; wei
     saveWorkoutSettings(next);
   }
 
-  function toggle(dayIndex: number, session: PlannedSession) {
-    const key = `${weekStart}:${dayIndex}`;
+  function logWorkout(dayIndex: number, session: PlannedSession, startDate: string, completed: boolean) {
+    const key = `${startDate}:${dayIndex}`;
     const next = new Map(done);
-    if (next.has(key)) next.delete(key);
+    if (!completed) next.delete(key);
     else next.set(key, {
       key,
-      date: new Date((dayNumber(weekStart) + dayIndex) * 86_400_000).toISOString().slice(0, 10),
+      date: new Date((dayNumber(startDate) + dayIndex) * 86_400_000).toISOString().slice(0, 10),
       sessionId: session.sessionId,
       name: session.name,
     });
@@ -159,7 +162,6 @@ export function Workouts({ analysis, weightKg }: { analysis: EligibleResult; wei
     saveJson(DONE_KEY, [...next].map(([key, entry]) => entry ?? key));
   }
 
-  const sessionDays = week.days.map((d, i) => ({ d, i })).filter((x): x is { d: PlannedSession; i: number } => x.d !== null);
   const completed = completedThisWeek(done, weekStart, todayIndex).length;
   const { summary } = week;
 
@@ -209,7 +211,8 @@ export function Workouts({ analysis, weightKg }: { analysis: EligibleResult; wei
         </p>
       </section>
 
-      {week.days.map((session, i) => {
+      {[todayIndex, ...WEEKDAYS.map((_, i) => i).filter((i) => i !== todayIndex)].map((i) => {
+        const session = week.days[i];
         const key = `${weekStart}:${i}`;
         const isToday = i === todayIndex;
         return (
@@ -227,19 +230,26 @@ export function Workouts({ analysis, weightKg }: { analysis: EligibleResult; wei
             ) : (
               <>
                 <p className="meal-name">{session.name} <span className="portion inline">{session.focus}</span></p>
-                <ul className="items">
-                  {session.blocks.map((b, bi) => (
-                    <li key={`${b.exerciseId}-${bi}`}>
-                      <span>
-                        {b.name}
-                        {b.cue && <span className="portion">{b.cue}</span>}
-                      </span>
-                      <span>{b.prescription}</span>
-                    </li>
+                {i <= todayIndex && !done.has(key) && (
+                  <button type="button" className="primary" onClick={() => setActiveWorkout({ dayIndex: i, weekStart, session })}>
+                    Start {WEEKDAYS[i]}'s workout
+                  </button>
+                )}
+                <details className="workout-preview">
+                  <summary>Preview {session.blocks.length} exercises</summary>
+                  {session.blocks.map((block) => (
+                    <details className="exercise-preview" key={block.exerciseId}>
+                      <summary>
+                        <span>{block.name}</span>
+                        <span>{block.effort.type === 'timed' ? block.prescription : `${block.prescription}${block.effort.type === 'reps' ? ' reps' : ''} · ~${block.minutes} min incl. rest`}</span>
+                      </summary>
+                      <ExerciseDemo exerciseId={block.exerciseId} name={block.name} />
+                      {block.cue && <p className="hint">{block.cue}</p>}
+                    </details>
                   ))}
-                </ul>
+                </details>
                 <label className="check">
-                  <input type="checkbox" disabled={i > todayIndex} checked={done.has(key)} onChange={() => toggle(i, session)} />
+                  <input type="checkbox" disabled={i > todayIndex} checked={done.has(key)} onChange={(event) => logWorkout(i, session, weekStart, event.currentTarget.checked)} />
                   <span>{done.get(key)?.sessionId !== session.sessionId && done.get(key)
                     ? `Logged: ${done.get(key)?.name}`
                     : `Mark ${WEEKDAYS[i]}'s session as done`}</span>
@@ -249,6 +259,14 @@ export function Workouts({ analysis, weightKg }: { analysis: EligibleResult; wei
           </section>
         );
       })}
+
+      {activeWorkout && (
+        <WorkoutPlayer
+          session={activeWorkout.session}
+          onClose={() => setActiveWorkout(null)}
+          onComplete={() => logWorkout(activeWorkout.dayIndex, activeWorkout.session, activeWorkout.weekStart, true)}
+        />
+      )}
 
       <p className="hint">
         Calorie burn is an estimate from standard activity values and your body weight. Stop if you feel chest pain,
