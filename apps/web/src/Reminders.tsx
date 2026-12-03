@@ -59,9 +59,6 @@ export function Reminders() {
       <button type="button" onClick={enablePush}>
         {prefs.pushEnabled ? 'Push enabled' : 'Enable push notifications'}
       </button>
-      <p className="muted">
-        You can turn reminders off at any time. Closed-app push delivery requires the backend subscription step.
-      </p>
     </section>
   );
 }
