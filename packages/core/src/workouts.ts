@@ -16,6 +16,7 @@ export interface Exercise {
    */
   met: number;
   cue?: string;
+  description?: string;
 }
 
 export type SessionId = 'full_a' | 'full_b' | 'upper' | 'lower' | 'cardio' | 'intervals' | 'core_mobility';
@@ -88,50 +89,51 @@ export interface WorkoutOptions {
 
 // ---- Exercise library --------------------------------------------------
 
-const ex = (id: string, name: string, kind: ExerciseKind, met: number, cue?: string): Exercise => ({
+const ex = (id: string, name: string, kind: ExerciseKind, met: number, cue?: string, description?: string): Exercise => ({
   id,
   name,
   kind,
   met,
   ...(cue ? { cue } : {}),
+  ...(description ? { description } : {}),
 });
 
 export const EXERCISES: readonly Exercise[] = [
   // Cardio
-  ex('walk_easy', 'Easy walk (warm-up)', 'cardio', 2.8),
-  ex('brisk_walk', 'Brisk walk', 'cardio', 4.3, 'Fast enough that you can talk but not sing.'),
-  ex('jog', 'Jog', 'cardio', 7.0, 'Keep a pace where you can still speak in short sentences.'),
-  ex('walk_jog_intervals', 'Walk/jog intervals', 'cardio', 5.5, '1 minute jog, 2 minutes brisk walk, repeat.'),
-  ex('skipping', 'Skipping rope', 'cardio', 8.8, 'Short bursts are fine; rest when you need to.'),
-  ex('treadmill_incline', 'Treadmill incline walk', 'cardio', 5.3),
-  ex('stationary_bike', 'Stationary bike', 'cardio', 6.8),
-  ex('elliptical', 'Elliptical trainer', 'cardio', 5.0),
-  ex('hiit_bodyweight', 'Bodyweight intervals', 'cardio', 8.0, '40 seconds work, 20 seconds rest: high knees, squat jumps, mountain climbers.'),
+  ex('walk_easy', 'Easy walk (warm-up)', 'cardio', 2.8, 'Walk at an easy pace to warm up. Keep your shoulders relaxed and breathe steadily.'),
+  ex('brisk_walk', 'Brisk walk', 'cardio', 4.3, 'Fast enough that you can talk but not sing.', 'Walk quickly enough that you can talk but not sing. Land softly and swing your arms.'),
+  ex('jog', 'Jog', 'cardio', 7.0, 'Keep a pace where you can still speak in short sentences.', 'Jog at a comfortable pace where you can still speak in short sentences.'),
+  ex('walk_jog_intervals', 'Walk/jog intervals', 'cardio', 5.5, '1 minute jog, 2 minutes brisk walk, repeat.', 'Alternate one minute of jogging with two minutes of brisk walking, then repeat.'),
+  ex('skipping', 'Skipping rope', 'cardio', 8.8, 'Short bursts are fine; rest when you need to.', 'Skip with light hops, keeping your elbows close to your sides. Rest whenever you need to.'),
+  ex('treadmill_incline', 'Treadmill incline walk', 'cardio', 5.3, 'Walk on a treadmill with a slight incline at a steady, sustainable pace.'),
+  ex('stationary_bike', 'Stationary bike', 'cardio', 6.8, 'Pedal smoothly at a moderate resistance and keep your upper body relaxed.'),
+  ex('elliptical', 'Elliptical trainer', 'cardio', 5.0, 'Glide on the pedals while moving opposite arm and leg. Stay tall and controlled.'),
+  ex('hiit_bodyweight', 'Bodyweight intervals', 'cardio', 8.0, '40 seconds work, 20 seconds rest: high knees, squat jumps, mountain climbers.', 'Perform 40 seconds of work and 20 seconds of rest through high knees, squat jumps, and mountain climbers.'),
 
   // Strength: bodyweight
-  ex('squat', 'Bodyweight squat', 'strength', 3.8, 'Chest up, knees track over toes.'),
-  ex('pushup', 'Push-up (knees down if needed)', 'strength', 3.8, 'Body in one line from head to knees or heels.'),
-  ex('lunge', 'Reverse lunge', 'strength', 3.8, 'Step back, lower under control, alternate legs.'),
-  ex('glute_bridge', 'Glute bridge', 'strength', 3.5),
-  ex('plank', 'Plank', 'strength', 3.5, 'Hold a straight line; stop if your lower back sags.'),
-  ex('step_up', 'Step-up (sturdy step)', 'strength', 4.0),
-  ex('superman', 'Back extension (superman)', 'strength', 3.5),
-  ex('dead_bug', 'Dead bug', 'strength', 3.5),
-  ex('tricep_dip', 'Chair/bench triceps dip', 'strength', 3.8),
+  ex('squat', 'Bodyweight squat', 'strength', 3.8, 'Chest up, knees track over toes.', 'Stand with feet under your shoulders, then sit your hips down and back. Keep your chest up.'),
+  ex('pushup', 'Push-up (knees down if needed)', 'strength', 3.8, 'Body in one line from head to knees or heels.', 'Keep your body in one line and lower your chest with control. Use your knees if needed.'),
+  ex('lunge', 'Reverse lunge', 'strength', 3.8, 'Step back, lower under control, alternate legs.', 'Step back and lower both knees under control, then return. Alternate legs.'),
+  ex('glute_bridge', 'Glute bridge', 'strength', 3.5, 'Lie on your back with knees bent, then lift your hips without arching your lower back.'),
+  ex('plank', 'Plank', 'strength', 3.5, 'Hold a straight line; stop if your lower back sags.', 'Hold a straight line from head to heels or knees. Stop if your lower back sags.'),
+  ex('step_up', 'Step-up (sturdy step)', 'strength', 4.0, 'Plant one foot on a sturdy step and drive through it to stand. Alternate legs.'),
+  ex('superman', 'Back extension (superman)', 'strength', 3.5, 'Lie face down and lift your arms and legs slightly while keeping your neck neutral.'),
+  ex('dead_bug', 'Dead bug', 'strength', 3.5, 'Lie on your back and extend opposite arm and leg while keeping your core braced.'),
+  ex('tricep_dip', 'Chair/bench triceps dip', 'strength', 3.8, 'Place your hands on a stable bench edge, then bend your elbows to lower and lift your hips.'),
 
   // Strength: gym
-  ex('goblet_squat', 'Goblet squat (dumbbell)', 'strength', 5.0),
-  ex('db_bench_press', 'Dumbbell bench press', 'strength', 5.0),
-  ex('db_row', 'One-arm dumbbell row', 'strength', 5.0),
-  ex('db_shoulder_press', 'Dumbbell shoulder press', 'strength', 5.0),
-  ex('romanian_deadlift', 'Romanian deadlift (dumbbells)', 'strength', 5.0),
-  ex('lat_pulldown', 'Lat pulldown', 'strength', 5.0),
-  ex('leg_press', 'Leg press', 'strength', 5.0),
-  ex('cable_row', 'Seated cable row', 'strength', 5.0),
+  ex('goblet_squat', 'Goblet squat (dumbbell)', 'strength', 5.0, 'Hold one dumbbell at your chest and squat with an upright torso.'),
+  ex('db_bench_press', 'Dumbbell bench press', 'strength', 5.0, 'Lower dumbbells beside your chest, then press them up over your chest.'),
+  ex('db_row', 'One-arm dumbbell row', 'strength', 5.0, 'Brace on a bench and pull the dumbbell toward your hip with control.'),
+  ex('db_shoulder_press', 'Dumbbell shoulder press', 'strength', 5.0, 'Press dumbbells overhead from shoulder height without leaning back.'),
+  ex('romanian_deadlift', 'Romanian deadlift (dumbbells)', 'strength', 5.0, 'Hinge at the hips with dumbbells close to your legs, then stand tall.'),
+  ex('lat_pulldown', 'Lat pulldown', 'strength', 5.0, 'Pull the bar down by drawing your elbows toward your sides.'),
+  ex('leg_press', 'Leg press', 'strength', 5.0, 'Push through your feet to extend your legs, without locking your knees.'),
+  ex('cable_row', 'Seated cable row', 'strength', 5.0, 'Sit tall, reach forward, then pull the handle toward your ribs.'),
 
   // Mobility
-  ex('stretch', 'Stretching (cool-down)', 'mobility', 2.3, 'Hold each stretch for 20–30 seconds; never bounce.'),
-  ex('yoga_flow', 'Gentle mobility flow', 'mobility', 2.5),
+  ex('stretch', 'Stretching (cool-down)', 'mobility', 2.3, 'Hold each stretch for 20–30 seconds; never bounce.', 'Hold each stretch gently for 20 to 30 seconds. Never bounce.'),
+  ex('yoga_flow', 'Gentle mobility flow', 'mobility', 2.5, 'Move slowly through gentle mobility poses while breathing steadily.'),
 ];
 
 const EX_BY_ID: ReadonlyMap<string, Exercise> = new Map(EXERCISES.map((e) => [e.id, e]));
