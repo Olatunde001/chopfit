@@ -9,8 +9,8 @@ export default async function handler(req, res) {
   const sql = neon(process.env.DATABASE_URL);
   await sql`
     INSERT INTO chopfit.push_subscriptions (user_id, endpoint, p256dh, auth)
-    VALUES (${userId}, ${subscription.endpoint}, ${subscription.keys.p256dh}, ${subscription.keys.auth})
-    ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id
+    VALUES (${userId}, ${subscription.endpoint}, ${subscription.keys.p256dh}, ${subscription.keys.auth}, now())
+    ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, last_active_at = now()
   `;
   return res.status(200).json({ ok: true });
 }
