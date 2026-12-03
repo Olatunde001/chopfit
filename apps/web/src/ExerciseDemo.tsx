@@ -207,12 +207,6 @@ export function ExerciseDemo({ exerciseId, name }: { exerciseId: string; name: s
         <button type="button" className="secondary" onClick={speaking ? stopSpeaking : speak}>
           {speaking ? 'Stop audio' : 'Hear instructions'}
         </button>
-        <button type="button" className="secondary" aria-pressed={frame === 0} onClick={() => { setFrame(0); setProgress(0); directionRef.current = 1; }}>
-          Position 1
-        </button>
-        <button type="button" className="secondary" aria-pressed={frame === 1} onClick={() => { setFrame(1); setProgress(1); directionRef.current = -1; }}>
-          Position 2
-        </button>
       </div>
       {description && <p className="exercise-description">{description}</p>}
       {exercise.cue && <p className="hint">Tip: {exercise.cue}</p>}
