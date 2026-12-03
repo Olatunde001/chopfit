@@ -1,4 +1,26 @@
 import type { ReactNode } from 'react';
+
+/** ChopFit site logo: enamel pot over a dumbbell, matching the startup artwork. */
+export function BrandMark({ size = 40 }: { size?: number }) {
+  return (
+    <span className="brand-mark" style={{ width: size, height: size }} aria-hidden="true">
+      <svg viewBox="0 0 64 64" focusable="false">
+        <rect x="2" y="2" width="60" height="60" rx="16" fill="#351c36" />
+        <g fill="none" stroke="#f9ca68" strokeWidth="3" strokeLinecap="round">
+          <path d="M24 18c-3-4 3-6 0-10" />
+          <path d="M32 17c-3-4 3-6 0-10" />
+        </g>
+        <path d="M20 24h24v14q0 7-7 7H27q-7 0-7-7z" fill="#fff1db" />
+        <rect x="20" y="31" width="24" height="4" fill="#c75239" />
+        <path d="M18 24a16 4 0 0 1 32 0z" fill="#f9ca68" />
+        <circle cx="32" cy="21" r="2.5" fill="#ed846b" />
+        <rect x="20" y="50" width="24" height="3" rx="1.5" fill="#fff1db" />
+        <rect x="16" y="47.5" width="3.5" height="8" rx="1.5" fill="#e49c3f" />
+        <rect x="44.5" y="47.5" width="3.5" height="8" rx="1.5" fill="#e49c3f" />
+      </svg>
+    </span>
+  );
+}
 import { Icon } from './icons.tsx';
 
 /**
