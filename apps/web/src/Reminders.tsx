@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { subscribeToPush } from './pushSubscriptions.ts';
 
 const STORAGE_KEY = 'chopfit.reminders.v1';
 
@@ -30,6 +31,9 @@ export function Reminders() {
   async function enablePush() {
     if (!('Notification' in window)) return;
     const permission = await Notification.requestPermission();
+    if (permission === 'granted') {
+      await subscribeToPush();
+    }
     setPrefs((current) => {
       const next = { ...current, pushEnabled: permission === 'granted' };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
