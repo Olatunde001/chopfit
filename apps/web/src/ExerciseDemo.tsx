@@ -98,7 +98,6 @@ import { getExercise } from '@mealprep/core';
 export function ExerciseDemo({ exerciseId, name }: { exerciseId: string; name: string }) {
   const illustration = demos[exerciseId];
   const exercise = getExercise(exerciseId);
-  const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [progress, setProgress] = useState(0);
   const [speaking, setSpeaking] = useState(false);
@@ -194,7 +193,7 @@ export function ExerciseDemo({ exerciseId, name }: { exerciseId: string; name: s
     setSpeaking(false);
   }
 
-  const caption = illustration.labels[frame];
+  const caption = illustration.labels[progress > 0.5 ? 1 : 0];
 
   return (
     <figure className="exercise-demo">
