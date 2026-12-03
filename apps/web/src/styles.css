@@ -610,3 +610,22 @@ dialog.workout-player { position: fixed; width: min(540px, calc(100% - 24px)); m
 .hero-brand { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; }
 .hero-brand h1 { margin: 0; }
 .startup-brand { display: block; width: min(100%, 120px); margin: 0 auto 10px; border-radius: 26px; overflow: hidden; }
+
+
+.exercise-controls {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin: 0.5rem 0;
+}
+
+.exercise-description {
+  margin: 0.5rem 0;
+  line-height: 1.45;
+}
+
+.exercise-demo canvas {
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+}
