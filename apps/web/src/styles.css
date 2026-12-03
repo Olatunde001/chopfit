@@ -601,3 +601,12 @@ dialog.workout-player { position: fixed; width: min(540px, calc(100% - 24px)); m
 .workout-timer { font-size: 2rem; font-weight: 750; font-variant-numeric: tabular-nums; margin: 8px 0; }
 .workout-player [role="status"]:empty { display: none; }
 .workout-controls button { margin: 8px 0 0; }
+
+
+/* ChopFit site logo */
+.brand-mark { display: inline-flex; flex: none; border-radius: 12px; overflow: hidden; box-shadow: 0 6px 14px -8px rgba(40, 19, 44, .55); }
+.brand-mark svg { display: block; width: 100%; height: 100%; }
+.app-top-brand { display: flex; align-items: center; gap: 10px; }
+.hero-brand { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; }
+.hero-brand h1 { margin: 0; }
+.startup-brand { display: block; width: min(100%, 120px); margin: 0 auto 10px; border-radius: 26px; overflow: hidden; }
