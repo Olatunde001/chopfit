@@ -20,6 +20,7 @@ import { Progress } from './Progress.tsx';
 import { loadMealCheckIns, localDate } from './mealCheckIns.ts';
 import { completedThisWeek, currentWeek, loadDone, loadSettings, saveWorkoutSettings, WorkoutSettingsFields, Workouts, type Settings } from './Workouts.tsx';
 import { LocalWeightRepository } from './repository.ts';
+import { Reminders } from './Reminders.tsx';
 
 type Tab = 'plan' | 'meals' | 'workouts' | 'progress' | 'profile';
 
@@ -384,6 +385,7 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
             </div>
             <button type="button" className="secondary" onClick={editProfile}>{saved ? 'Edit profile' : 'Set up my plan'}</button>
           </section>
+          <Reminders />
           {saved && savedAnalysis?.eligible && (
             <>
               <section className="card profile-target">
