@@ -9,7 +9,7 @@ import {
   type AnalysisResult,
   type Sex,
 } from '@mealprep/core';
-import { EmptyState, TabIllustration } from './art.tsx';
+import { BrandMark, EmptyState, TabIllustration } from './art.tsx';
 import { BmiScale, EnergyBars, WeightRange } from './diagrams.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { Feedback } from './Feedback.tsx';
@@ -230,7 +230,7 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
     <div className="app">
       <header className="app-top">
         <div className="app-top-brand">
-          <TabIllustration key={tab} tab={tab} />
+          <BrandMark size={40} />
           <h1>ChopFit</h1>
         </div>
         {onSignIn
