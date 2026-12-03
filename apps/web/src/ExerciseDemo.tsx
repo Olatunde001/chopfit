@@ -93,15 +93,51 @@ const demos: Record<string, Demo> = {
     'Start on hands and knees', 'Gently round your back, then return'),
 };
 
+import { getExercise } from '@mealprep/core';
+
 export function ExerciseDemo({ exerciseId, name }: { exerciseId: string; name: string }) {
-  const [frame, setFrame] = useState(0);
-  const canvas = useRef<HTMLCanvasElement>(null);
   const illustration = demos[exerciseId];
+  const exercise = getExercise(exerciseId);
+  const [frame, setFrame] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  const [progress, setProgress] = useState(0);
+  const [speaking, setSpeaking] = useState(false);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const directionRef = useRef(1);
+
+  const description = exercise.description ?? '';
+  const audioText = [exercise.name, description, exercise.cue ? 'Tip: ' + exercise.cue : ''].filter(Boolean).join('. ');
+
+  useEffect(() => {
+    if (!illustration || !playing) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      setProgress((previous) => {
+        let next = previous + directionRef.current * dt * 0.45;
+        if (next >= 1) {
+          next = 1;
+          directionRef.current = -1;
+        } else if (next <= 0) {
+          next = 0;
+          directionRef.current = 1;
+        }
+        return next;
+      });
+      raf = window.requestAnimationFrame(tick);
+    };
+    raf = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(raf);
+  }, [illustration, playing]);
 
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d');
     if (!ctx || !illustration) return;
-    const [head, shoulder, hip, elbow, hand, rearElbow, rearHand, knee, foot, rearKnee, rearFoot] = illustration.poses[frame]!;
+    const [poseA, poseB] = illustration.poses;
+    const pose = poseA.map((point, index) => point.map((value, axis) => value + (poseB[index]![axis]! - value) * progress)) as Pose;
+    const [head, shoulder, hip, elbow, hand, rearElbow, rearHand, knee, foot, rearKnee, rearFoot] = pose;
     ctx.setTransform(2, 0, 0, 2, 0, 0);
     ctx.clearRect(0, 0, 200, 150);
     ctx.lineCap = 'round';
@@ -132,18 +168,54 @@ export function ExerciseDemo({ exerciseId, name }: { exerciseId: string; name: s
     ctx.fillStyle = '#8c503c';
     ctx.arc(head[0], head[1], 9, 0, 2 * Math.PI);
     ctx.fill();
-  }, [exerciseId, frame, illustration]);
+  }, [exerciseId, progress, illustration]);
+
+  useEffect(() => {
+    return () => {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    };
+  }, []);
 
   if (!illustration) return null;
+
+  function speak() {
+    if (!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(audioText);
+    utterance.rate = 0.95;
+    utterance.onstart = () => setSpeaking(true);
+    utterance.onend = () => setSpeaking(false);
+    utterance.onerror = () => setSpeaking(false);
+    window.speechSynthesis.speak(utterance);
+  }
+
+  function stopSpeaking() {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    setSpeaking(false);
+  }
+
   const caption = illustration.labels[frame];
+
   return (
     <figure className="exercise-demo">
-      <canvas ref={canvas} width={400} height={300} role="img" aria-label={`${name}: ${caption}`} />
+      <canvas ref={canvas} width={400} height={300} role="img" aria-label={exercise.name + ': ' + caption} />
       <figcaption aria-live="polite">{caption}</figcaption>
-      <div className="exercise-poses" role="group" aria-label={`${name} demonstration position`}>
-        <button type="button" className="secondary" aria-pressed={frame === 0} onClick={() => setFrame(0)}>Position 1</button>
-        <button type="button" className="secondary" aria-pressed={frame === 1} onClick={() => setFrame(1)}>Position 2</button>
+      <div className="exercise-controls">
+        <button type="button" className="secondary" onClick={() => setPlaying((value) => !value)}>
+          {playing ? 'Pause animation' : 'Play animation'}
+        </button>
+        <button type="button" className="secondary" onClick={speaking ? stopSpeaking : speak}>
+          {speaking ? 'Stop audio' : 'Hear instructions'}
+        </button>
+        <button type="button" className="secondary" aria-pressed={frame === 0} onClick={() => { setFrame(0); setProgress(0); directionRef.current = 1; }}>
+          Position 1
+        </button>
+        <button type="button" className="secondary" aria-pressed={frame === 1} onClick={() => { setFrame(1); setProgress(1); directionRef.current = -1; }}>
+          Position 2
+        </button>
       </div>
+      {description && <p className="exercise-description">{description}</p>}
+      {exercise.cue && <p className="hint">Tip: {exercise.cue}</p>}
     </figure>
   );
 }
