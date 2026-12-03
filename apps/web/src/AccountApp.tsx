@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createAuthClient } from '@neon/neon-js/auth';
 import { App } from './App.tsx';
-import { HeroArt } from './art.tsx';
+import { BrandMark, HeroArt } from './art.tsx';
 import { appStorage, currentDeviceData, readDeviceData, useAccountData } from './deviceData.ts';
 
 type Client = ReturnType<typeof createAuthClient>;
@@ -387,7 +387,10 @@ export function AccountApp() {
       <main className="app welcome">
         <header className="hero">
           <HeroArt />
-          <h1>ChopFit</h1>
+          <div className="hero-brand">
+            <BrandMark size={52} />
+            <h1>ChopFit</h1>
+          </div>
           <p>Nigerian meals and workouts, built around your goal.</p>
         </header>
         {screen === 'auth' && client ? (
