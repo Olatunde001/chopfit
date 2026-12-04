@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 export const pushPilotEmail = 'olatundeaboaba@gmail.com';
 const appId = 'cbd56383-ebf1-4245-8bfa-e8e62bb47321';
-const subscriptionId = 'f794383c-a634-4e90-8542-e9ed4f2a9175';
+const subscriptionId = '93345f72-be70-4b8d-a835-36d8cc530fe5';
 
 function requestId() {
   const minute = Math.floor(Date.now() / 60_000);
@@ -18,7 +18,7 @@ export async function sendPilotPush(req, res) {
   const key = process.env.ONESIGNAL_APP_API_KEY?.trim();
   if (!key) return res.status(503).json({ error: 'The OneSignal sending key still needs to be configured.' });
   if (req.body?.subscriptionId !== subscriptionId) {
-    return res.status(400).json({ error: 'Open ChopFit on the iPhone registered for this test.' });
+    return res.status(400).json({ error: 'This OneSignal subscription ID does not match the one approved for the pilot. Contact ChopFit support if you re-enabled notifications or reinstalled the app.' });
   }
   try {
     const response = await fetch('https://api.onesignal.com/notifications', {
