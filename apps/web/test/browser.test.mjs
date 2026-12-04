@@ -11,7 +11,7 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     ['/styles.css', ['styles.css', 'text/css']],
   ]);
   const server = createServer(async (request, response) => {
-    const asset = assets.get(request.url);
+    const asset = assets.get(new URL(request.url, 'http://localhost').pathname);
     if (!asset) {
       response.writeHead(404).end();
       return;
@@ -100,6 +100,9 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
         for (const init of window.OneSignalDeferred) init({
           async init(options) {
             if (options.appId !== 'cbd56383-ebf1-4245-8bfa-e8e62bb47321') throw Error('Unexpected App ID');
+            if (options.notificationClickHandlerMatch !== 'origin' || options.notificationClickHandlerAction !== 'navigate') {
+              throw Error('Notification taps must navigate the existing app window');
+            }
           },
           Notifications: { isPushSupported: () => true },
           User: { PushSubscription: push },
@@ -247,6 +250,9 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.getByRole('heading', { name: 'Welcome to ChopFit' }).waitFor();
     await page.getByRole('button', { name: 'Continue as guest' }).click();
+    await page.goto(`${origin}/?tab=workouts`);
+    await page.getByRole('heading', { name: 'Build your workout plan' }).waitFor();
+    assert.equal(await page.getByRole('tab', { name: 'Workouts' }).getAttribute('aria-selected'), 'true');
     const openTab = (name) => page.getByRole('tab', { name }).click();
     const feedback = page.getByRole('button', { name: 'Send feedback' });
     assert.equal(await feedback.count(), 0);

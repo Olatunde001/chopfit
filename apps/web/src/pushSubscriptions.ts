@@ -8,7 +8,12 @@ export interface PushSubscription {
 }
 
 interface OneSignal {
-  init(options: { appId: string; autoResubscribe: boolean }): Promise<void>;
+  init(options: {
+    appId: string;
+    autoResubscribe: boolean;
+    notificationClickHandlerMatch: 'origin';
+    notificationClickHandlerAction: 'navigate';
+  }): Promise<void>;
   Notifications: { isPushSupported(): boolean };
   User: { PushSubscription: PushSubscription };
 }
@@ -37,7 +42,12 @@ export function loadOneSignal() {
     };
     window.OneSignalDeferred ??= [];
     window.OneSignalDeferred.push((sdk) => {
-      sdk.init({ appId: 'cbd56383-ebf1-4245-8bfa-e8e62bb47321', autoResubscribe: false })
+      sdk.init({
+        appId: 'cbd56383-ebf1-4245-8bfa-e8e62bb47321',
+        autoResubscribe: false,
+        notificationClickHandlerMatch: 'origin',
+        notificationClickHandlerAction: 'navigate',
+      })
         .then(() => resolve(sdk), reject).finally(() => window.clearTimeout(timeout));
     });
     document.head.append(script);
