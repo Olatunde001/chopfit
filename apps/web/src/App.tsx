@@ -1,5 +1,5 @@
 import { appStorage } from './deviceData.ts';
-import { useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import {
   analyse,
   PROTEIN_OPTIONS,
@@ -21,6 +21,7 @@ import { loadMealCheckIns, localDate } from './mealCheckIns.ts';
 import { completedThisWeek, currentWeek, loadDone, loadSettings, saveWorkoutSettings, WorkoutSettingsFields, Workouts, type Settings } from './Workouts.tsx';
 import { LocalWeightRepository } from './repository.ts';
 import { Reminders } from './Reminders.tsx';
+import { loadOneSignal, needsHomeScreenForPush } from './pushSubscriptions.ts';
 
 type Tab = 'plan' | 'meals' | 'workouts' | 'progress' | 'profile';
 
@@ -124,7 +125,7 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushPilot 
   const [workoutSettings, setWorkoutSettings] = useState(loadSettings);
   const [dir, setDir] = useState<'forward' | 'back'>('forward');
 
-  function goTo(next: Tab) {
+  const goTo = useCallback((next: Tab) => {
     setDir(TABS.indexOf(next) >= TABS.indexOf(tab) ? 'forward' : 'back');
     setTab(next);
     requestAnimationFrame(() => {
@@ -132,7 +133,28 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushPilot 
       panel?.focus({ preventScroll: true });
       panel?.scrollIntoView({ block: 'start' });
     });
-  }
+  }, [tab]);
+
+  useEffect(() => {
+    if (!pushPilot || needsHomeScreenForPush()) return;
+    let active = true;
+    let cleanup: (() => void) | undefined;
+    loadOneSignal().then(({ Notifications }) => {
+      if (!active) return;
+      const onClick: Parameters<typeof Notifications.addEventListener>[1] = ({ notification }) => {
+        if (notification?.additionalData?.chopfitDestination === 'workouts') goTo('workouts');
+      };
+      Notifications.addEventListener('click', onClick);
+      cleanup = () => Notifications.removeEventListener('click', onClick);
+    }).catch(() => {
+      // The reminder card displays setup errors.
+    });
+    return () => {
+      active = false;
+      cleanup?.();
+    };
+  }, [pushPilot, goTo]);
+
   // The details the current plan was generated from; set on first load if valid, and on each successful submit.
   const [saved, setSaved] = useState<FormState | null>(() => {
     const f = loadForm();

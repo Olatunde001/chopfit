@@ -7,14 +7,30 @@ export interface PushSubscription {
   removeEventListener(event: 'change', listener: () => void): void;
 }
 
+interface PushClick {
+  notification?: { additionalData?: { chopfitDestination?: unknown } };
+}
+
+export function needsHomeScreenForPush() {
+  const isAppleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+    || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return isAppleMobile && !isStandalone;
+}
+
 interface OneSignal {
   init(options: {
     appId: string;
     autoResubscribe: boolean;
     notificationClickHandlerMatch: 'origin';
-    notificationClickHandlerAction: 'navigate';
+    notificationClickHandlerAction: 'focus';
   }): Promise<void>;
-  Notifications: { isPushSupported(): boolean };
+  Notifications: {
+    isPushSupported(): boolean;
+    addEventListener(event: 'click', listener: (event: PushClick) => void): void;
+    removeEventListener(event: 'click', listener: (event: PushClick) => void): void;
+  };
   User: { PushSubscription: PushSubscription };
 }
 
@@ -46,7 +62,7 @@ export function loadOneSignal() {
         appId: 'cbd56383-ebf1-4245-8bfa-e8e62bb47321',
         autoResubscribe: false,
         notificationClickHandlerMatch: 'origin',
-        notificationClickHandlerAction: 'navigate',
+        notificationClickHandlerAction: 'focus',
       })
         .then(() => resolve(sdk), reject).finally(() => window.clearTimeout(timeout));
     });

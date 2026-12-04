@@ -100,11 +100,19 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
         for (const init of window.OneSignalDeferred) init({
           async init(options) {
             if (options.appId !== 'cbd56383-ebf1-4245-8bfa-e8e62bb47321') throw Error('Unexpected App ID');
-            if (options.notificationClickHandlerMatch !== 'origin' || options.notificationClickHandlerAction !== 'navigate') {
-              throw Error('Notification taps must navigate the existing app window');
+            if (options.notificationClickHandlerMatch !== 'origin' || options.notificationClickHandlerAction !== 'focus') {
+              throw Error('Notification taps must focus the existing app window');
             }
           },
-          Notifications: { isPushSupported: () => true },
+          Notifications: {
+            isPushSupported: () => true,
+            addEventListener(event, listener) {
+              if (event === 'click') window.mockPushClick = listener;
+            },
+            removeEventListener(event, listener) {
+              if (event === 'click' && window.mockPushClick === listener) delete window.mockPushClick;
+            },
+          },
           User: { PushSubscription: push },
         });
       `,
@@ -191,6 +199,10 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await accountPage.getByText('test-subscription', { exact: true }).waitFor();
     await accountPage.getByRole('button', { name: 'Send me a test push' }).click();
     await accountPage.getByText(/OneSignal accepted the test/).waitFor();
+    await accountPage.waitForFunction(() => typeof window.mockPushClick === 'function');
+    await accountPage.evaluate(() => window.mockPushClick({ notification: { additionalData: { chopfitDestination: 'workouts' } } }));
+    await accountPage.locator('#tab-workouts[aria-selected="true"]').waitFor();
+    await accountPage.getByRole('tab', { name: 'Profile' }).click();
     await accountPage.getByRole('button', { name: 'Disable test notifications' }).click();
     await accountPage.getByRole('button', { name: 'Enable test notifications' }).waitFor();
     await accountPage.evaluate(() => {

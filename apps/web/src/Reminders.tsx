@@ -1,12 +1,8 @@
 import { useEffect, useState } from 'react';
-import { loadOneSignal, type PushSubscription } from './pushSubscriptions.ts';
+import { loadOneSignal, needsHomeScreenForPush, type PushSubscription } from './pushSubscriptions.ts';
 
 export function Reminders() {
-  const needsHomeScreen = /iPhone|iPad|iPod/.test(navigator.userAgent)
-    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const isStandalone = window.matchMedia('(display-mode: standalone)').matches
-    || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-  const showInstallSteps = needsHomeScreen && !isStandalone;
+  const showInstallSteps = needsHomeScreenForPush();
   const [subscription, setSubscription] = useState<PushSubscription>();
   const [subscriptionId, setSubscriptionId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

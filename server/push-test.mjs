@@ -30,6 +30,7 @@ export async function sendPilotPush(req, res) {
         include_subscription_ids: [subscriptionId],
         headings: { en: 'ChopFit test' },
         contents: { en: 'Your next workout is ready when you are.' },
+        data: { chopfitDestination: 'workouts' },
         web_url: 'https://chopfit-site.vercel.app/?tab=workouts',
         idempotency_key: requestId(),
       }),
