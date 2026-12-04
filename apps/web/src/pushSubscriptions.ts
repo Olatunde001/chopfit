@@ -30,11 +30,15 @@ export function loadOneSignal() {
     const script = document.createElement('script');
     script.src = 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js';
     script.async = true;
-    script.onerror = () => reject(new Error('OneSignal failed to load.'));
+    const timeout = window.setTimeout(() => reject(new Error('OneSignal setup timed out.')), 10_000);
+    script.onerror = () => {
+      window.clearTimeout(timeout);
+      reject(new Error('OneSignal failed to load.'));
+    };
     window.OneSignalDeferred ??= [];
     window.OneSignalDeferred.push((sdk) => {
       sdk.init({ appId: 'cbd56383-ebf1-4245-8bfa-e8e62bb47321', autoResubscribe: false })
-        .then(() => resolve(sdk), reject);
+        .then(() => resolve(sdk), reject).finally(() => window.clearTimeout(timeout));
     });
     document.head.append(script);
   });

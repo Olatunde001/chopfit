@@ -183,6 +183,14 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await accountPage.getByText('test-subscription', { exact: true }).waitFor();
     await accountPage.getByRole('button', { name: 'Disable test notifications' }).click();
     await accountPage.getByRole('button', { name: 'Enable test notifications' }).waitFor();
+    await accountPage.evaluate(() => {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Mozilla/5.0 (iPhone)' });
+    });
+    await accountPage.getByRole('tab', { name: 'Meals' }).click();
+    await accountPage.getByRole('tab', { name: 'Profile' }).click();
+    await accountPage.getByText('Add to Home Screen', { exact: true }).waitFor();
+    assert.equal(await accountPage.getByRole('button', { name: 'Enable test notifications' }).count(), 0);
+    await accountPage.evaluate(() => { delete navigator.userAgent; });
     await accountPage.getByRole('tab', { name: 'Meals' }).click();
     await scanner.getByText('Scan a meal', { exact: true }).click();
     await scanner.getByLabel('Meal photo').setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
