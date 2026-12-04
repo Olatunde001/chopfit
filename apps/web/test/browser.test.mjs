@@ -79,8 +79,28 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
         snapshot = { revision: snapshot.revision + 1, data: next.data };
         return route.fulfill({ json: { revision: snapshot.revision } });
       }
-      return route.fulfill({ json: snapshot });
+      return route.fulfill({ json: { ...snapshot, pushPilot: true } });
     });
+    await accountPage.route('https://cdn.onesignal.com/**', (route) => route.fulfill({
+      contentType: 'text/javascript',
+      body: `
+        const push = {
+          id: 'test-subscription',
+          optedIn: false,
+          async optIn() { this.optedIn = true; },
+          async optOut() { this.optedIn = false; },
+          addEventListener() {},
+          removeEventListener() {},
+        };
+        for (const init of window.OneSignalDeferred) init({
+          async init(options) {
+            if (options.appId !== 'cbd56383-ebf1-4245-8bfa-e8e62bb47321') throw Error('Unexpected App ID');
+          },
+          Notifications: { isPushSupported: () => true },
+          User: { PushSubscription: push },
+        });
+      `,
+    }));
     let scanRequests = 0;
     let scanVerified = false;
     await accountPage.route('**/api/meal-scan', (route) => {
@@ -159,6 +179,10 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await accountPage.getByLabel('Verification code').fill('123456');
     await accountPage.getByRole('button', { name: 'Verify email', exact: true }).click();
     await accountPage.getByRole('status').filter({ hasText: 'Email verified. You can now scan a meal.' }).waitFor();
+    await accountPage.getByRole('button', { name: 'Enable test notifications' }).click();
+    await accountPage.getByText('test-subscription', { exact: true }).waitFor();
+    await accountPage.getByRole('button', { name: 'Disable test notifications' }).click();
+    await accountPage.getByRole('button', { name: 'Enable test notifications' }).waitFor();
     await accountPage.getByRole('tab', { name: 'Meals' }).click();
     await scanner.getByText('Scan a meal', { exact: true }).click();
     await scanner.getByLabel('Meal photo').setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });

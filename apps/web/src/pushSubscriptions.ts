@@ -1,25 +1,42 @@
-function getUserId() {
-  const key = 'chopfit.anonymous-user.v1';
-  let id = localStorage.getItem(key);
-  if (!id) {
-    id = crypto.randomUUID();
-    localStorage.setItem(key, id);
-  }
-  return id;
+export interface PushSubscription {
+  id: string | null;
+  optedIn: boolean;
+  optIn(): Promise<void>;
+  optOut(): Promise<void>;
+  addEventListener(event: 'change', listener: () => void): void;
+  removeEventListener(event: 'change', listener: () => void): void;
 }
 
-export async function subscribeToPush() {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
-  const registration = await navigator.serviceWorker.ready;
-  const subscription = await registration.pushManager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: import.meta.env.VITE_VAPID_PUBLIC_KEY,
+interface OneSignal {
+  init(options: { appId: string; autoResubscribe: boolean }): Promise<void>;
+  Notifications: { isPushSupported(): boolean };
+  User: { PushSubscription: PushSubscription };
+}
+
+declare global {
+  interface Window {
+    OneSignalDeferred?: Array<(sdk: OneSignal) => void>;
+  }
+}
+
+let initialization: Promise<OneSignal> | undefined;
+
+export function loadOneSignal() {
+  initialization ??= new Promise<OneSignal>((resolve, reject) => {
+    if (!('serviceWorker' in navigator)) {
+      reject(new Error('Service workers are unavailable.'));
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js';
+    script.async = true;
+    script.onerror = () => reject(new Error('OneSignal failed to load.'));
+    window.OneSignalDeferred ??= [];
+    window.OneSignalDeferred.push((sdk) => {
+      sdk.init({ appId: 'cbd56383-ebf1-4245-8bfa-e8e62bb47321', autoResubscribe: false })
+        .then(() => resolve(sdk), reject);
+    });
+    document.head.append(script);
   });
-  const json = subscription.toJSON();
-  await fetch('/api/push-subscribe', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ userId: getUserId(), subscription: json }),
-  });
-  return json;
+  return initialization;
 }

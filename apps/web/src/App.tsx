@@ -107,17 +107,18 @@ const STATUS_LABEL = {
   obese: 'Obese',
 } as const;
 
-export function App({ account, signedIn = false, firstName, onSignIn }: {
+export function App({ account, signedIn = false, firstName, onSignIn, pushPilot = false }: {
   account?: ReactNode;
   signedIn?: boolean;
   firstName?: string;
   onSignIn?: () => void;
+  pushPilot?: boolean;
 }) {
   const [repo] = useState(() => new LocalWeightRepository());
   const [form, setForm] = useState<FormState>(loadForm);
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('plan');
+  const [tab, setTab] = useState<Tab>(() => new URLSearchParams(window.location.search).get('tab') === 'workouts' ? 'workouts' : 'plan');
   const [step, setStep] = useState(0);
   const [editing, setEditing] = useState(false);
   const [workoutSettings, setWorkoutSettings] = useState(loadSettings);
@@ -385,7 +386,7 @@ export function App({ account, signedIn = false, firstName, onSignIn }: {
             </div>
             <button type="button" className="secondary" onClick={editProfile}>{saved ? 'Edit profile' : 'Set up my plan'}</button>
           </section>
-          <Reminders />
+          {pushPilot && <Reminders />}
           {saved && savedAnalysis?.eligible && (
             <>
               <section className="card profile-target">

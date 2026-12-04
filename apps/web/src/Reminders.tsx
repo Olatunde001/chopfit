@@ -1,64 +1,66 @@
 import { useEffect, useState } from 'react';
-import { subscribeToPush } from './pushSubscriptions.ts';
-
-const STORAGE_KEY = 'chopfit.reminders.v1';
-
-interface ReminderPrefs {
-  pushEnabled: boolean;
-  inactivityEnabled: boolean;
-  lastOpened: string;
-}
-
-function loadPrefs(): ReminderPrefs {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { pushEnabled: false, inactivityEnabled: true, lastOpened: new Date().toISOString() };
-    return { pushEnabled: false, inactivityEnabled: true, lastOpened: new Date().toISOString(), ...JSON.parse(raw) };
-  } catch {
-    return { pushEnabled: false, inactivityEnabled: true, lastOpened: new Date().toISOString() };
-  }
-}
+import { loadOneSignal, type PushSubscription } from './pushSubscriptions.ts';
 
 export function Reminders() {
-  const [prefs, setPrefs] = useState<ReminderPrefs>(loadPrefs);
+  const [subscription, setSubscription] = useState<PushSubscription>();
+  const [subscriptionId, setSubscriptionId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    const next = { ...prefs, lastOpened: new Date().toISOString() };
-    setPrefs(next);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    loadOneSignal().then((sdk) => {
+      if (!active) return;
+      if (!sdk.Notifications.isPushSupported()) {
+        setError('Push is unavailable here. On iPhone, open ChopFit from its Home Screen icon.');
+        return;
+      }
+      const push = sdk.User.PushSubscription;
+      const update = () => setSubscriptionId(push.optedIn ? push.id : null);
+      push.addEventListener('change', update);
+      unsubscribe = () => push.removeEventListener('change', update);
+      setSubscription(push);
+      update();
+    }).catch(() => {
+      if (active) setError('Could not load push notifications. Refresh ChopFit to try again.');
+    });
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }, []);
 
-  async function enablePush() {
-    if (!('Notification' in window)) return;
-    const permission = await Notification.requestPermission();
-    if (permission === 'granted') {
-      await subscribeToPush();
+  async function togglePush() {
+    if (!subscription || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (subscription.optedIn) {
+        await subscription.optOut();
+      } else {
+        await subscription.optIn();
+        if (window.Notification?.permission === 'denied') {
+          setError('Notifications are blocked. Allow them in your browser settings and try again.');
+        }
+      }
+      setSubscriptionId(subscription.optedIn ? subscription.id : null);
+    } catch {
+      setError('Could not change push notifications. Try again.');
+    } finally {
+      setBusy(false);
     }
-    setPrefs((current) => {
-      const next = { ...current, pushEnabled: permission === 'granted' };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      return next;
-    });
   }
 
   return (
     <section className="card">
-      <h2>Reminders</h2>
-      <label>
-        <input
-          type="checkbox"
-          checked={prefs.inactivityEnabled}
-          onChange={(event) => {
-            const next = { ...prefs, inactivityEnabled: event.target.checked };
-            setPrefs(next);
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-          }}
-        />
-        Remind me after 2, 5, or 7 days of inactivity
-      </label>
-      <button type="button" onClick={enablePush}>
-        {prefs.pushEnabled ? 'Push enabled' : 'Enable push notifications'}
+      <h2>Push reminder test</h2>
+      <p className="hint">Enable notifications on this device to receive a test reminder. The inactivity schedule is paused.</p>
+      <button className="secondary" type="button" onClick={togglePush} disabled={!subscription || busy}>
+        {busy ? 'Updating notifications…' : subscriptionId ? 'Disable test notifications' : 'Enable test notifications'}
       </button>
+      {subscriptionId && <p role="status">Test subscription ID <code>{subscriptionId}</code></p>}
+      {error && <p role="alert" className="error">{error}</p>}
     </section>
   );
 }

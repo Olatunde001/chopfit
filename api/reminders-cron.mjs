@@ -8,16 +8,18 @@ const MESSAGES = {
   7: 'Restart small: one meal and one short workout is enough to get back on track.',
 };
 
-webpush.setVapidDetails(
-  process.env.VAPID_SUBJECT || 'mailto:hello@chopfit.app',
-  process.env.VITE_VAPID_PUBLIC_KEY,
-  process.env.VAPID_PRIVATE_KEY
-);
-
 export default async function handler(req, res) {
+  if (process.env.CHOPFIT_ENABLE_LEGACY_REMINDER_CRON !== 'true') return res.status(404).end();
+  const secret = process.env.CRON_SECRET;
+  if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.status(401).end();
   if (req.method !== 'POST' && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
+  webpush.setVapidDetails(
+    process.env.VAPID_SUBJECT || 'mailto:hello@chopfit.app',
+    process.env.VITE_VAPID_PUBLIC_KEY,
+    process.env.VAPID_PRIVATE_KEY
+  );
   const sql = neon(process.env.DATABASE_URL);
   const now = new Date();
 

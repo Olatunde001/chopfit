@@ -56,7 +56,7 @@ export default async function handler(req, res) {
 
   try {
     const sql = neon(databaseUrl);
-    const [user] = await sql`SELECT id FROM neon_auth."user" WHERE id = ${accountId}`;
+    const [user] = await sql`SELECT id, email FROM neon_auth."user" WHERE id = ${accountId}`;
     if (!user) return res.status(401).end();
     await database();
     if (req.method === 'DELETE') {
@@ -97,7 +97,7 @@ export default async function handler(req, res) {
         redirect: 'manual',
         signal: AbortSignal.timeout(10000),
       });
-      const [remainingUser] = await sql`SELECT id FROM neon_auth."user" WHERE id = ${accountId}`;
+      const [remainingUser] = await sql`SELECT id, email FROM neon_auth."user" WHERE id = ${accountId}`;
       if (remainingUser) {
         if (response.status === 404) return res.status(503).json({ error: 'Account deletion is unavailable. Your account data is still saved.' });
         if (response.status === 400 || response.status === 401 || response.status === 403) {
@@ -113,7 +113,10 @@ export default async function handler(req, res) {
     }
     if (req.method === 'GET') {
       const [record] = await sql`SELECT data, revision FROM chopfit.account_data WHERE account_id = ${accountId}`;
-      return res.status(200).json(record ?? { data: {}, revision: 0 });
+      return res.status(200).json({
+        ...(record ?? { data: {}, revision: 0 }),
+        pushPilot: user.email?.toLowerCase() === 'olatundeaboaba@gmail.com',
+      });
     }
 
     const { data, revision } = req.body ?? {};
