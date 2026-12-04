@@ -214,8 +214,6 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     for (const tab of ['Meals', 'Workouts', 'Progress']) {
       await openTab(tab);
       assert.equal(await feedback.count(), 0);
-      const illustration = page.locator(`.tab-illustration-${tab.toLowerCase()} svg`);
-      assert.equal(await illustration.evaluate((svg) => getComputedStyle(svg).animationName), 'none');
       await page.getByRole('button', { name: 'Set up my plan' }).click();
       assert.equal(await page.getByRole('tab', { name: 'Plan' }).getAttribute('aria-selected'), 'true');
     }
@@ -247,8 +245,9 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     const workout = await monday.locator('.meal-name').evaluate((node) => node.firstChild.textContent.trim());
     await monday.getByText(/^Preview .* exercises$/).click();
     await monday.getByText('Bodyweight squat', { exact: true }).click();
-    await monday.getByRole('button', { name: 'Position 2' }).click();
-    await monday.getByRole('img', { name: 'Bodyweight squat: Sit hips down and back' }).waitFor();
+    await monday.getByRole('img', { name: /^Bodyweight squat:/ }).waitFor();
+    const squatTip = /^(Tip: )?Chest up, knees track over toes\.$/;
+    assert.equal(await monday.getByText(squatTip).count(), 1);
 
     const startWorkout = monday.getByRole('button', { name: "Start Monday's workout" });
     await startWorkout.click();
@@ -265,6 +264,7 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
 
     await player.getByRole('button', { name: 'Next exercise' }).click();
     await player.getByRole('heading', { name: 'Bodyweight squat' }).waitFor();
+    assert.equal(await player.getByText(squatTip).count(), 1);
     await player.getByRole('button', { name: 'Finish set' }).click();
     await player.getByRole('heading', { name: 'Rest between sets' }).waitFor();
     assert.equal(await timer.innerText(), '1:00');

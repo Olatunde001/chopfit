@@ -244,7 +244,6 @@ export function Workouts({ analysis, weightKg }: { analysis: EligibleResult; wei
                         <span>{block.effort.type === 'timed' ? block.prescription : `${block.prescription}${block.effort.type === 'reps' ? ' reps' : ''} · ~${block.minutes} min incl. rest`}</span>
                       </summary>
                       <ExerciseDemo exerciseId={block.exerciseId} name={block.name} />
-                      {block.cue && <p className="hint">{block.cue}</p>}
                     </details>
                   ))}
                 </details>

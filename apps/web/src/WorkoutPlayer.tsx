@@ -124,10 +124,7 @@ export function WorkoutPlayer({ session, onClose, onComplete }: {
           <progress aria-label="Exercises completed" value={exerciseIndex} max={session.blocks.length} />
           <h2 tabIndex={-1} ref={heading} id="workout-player-title">{resting ? 'Rest between sets' : exercise.name}</h2>
           {!resting && (
-            <>
-              <ExerciseDemo key={exerciseIndex} exerciseId={exercise.exerciseId} name={exercise.name} />
-              {exercise.cue && <p className="hint">{exercise.cue}</p>}
-            </>
+            <ExerciseDemo key={exerciseIndex} exerciseId={exercise.exerciseId} name={exercise.name} />
           )}
           {setBased && <p>{resting ? `Up next: set ${setNumber + 1} of ${effort.sets}` : `Set ${setNumber} of ${effort.sets}`}</p>}
           {effort.type === 'reps' && !resting && (
