@@ -81,6 +81,11 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
       }
       return route.fulfill({ json: { ...snapshot, pushPilot: true } });
     });
+    await accountPage.route('**/api/account?pushTest=1', (route) => {
+      assert.equal(route.request().method(), 'POST');
+      assert.deepEqual(route.request().postDataJSON(), { subscriptionId: 'test-subscription' });
+      return route.fulfill({ json: { accepted: true } });
+    });
     await accountPage.route('https://cdn.onesignal.com/**', (route) => route.fulfill({
       contentType: 'text/javascript',
       body: `
@@ -181,6 +186,8 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await accountPage.getByRole('status').filter({ hasText: 'Email verified. You can now scan a meal.' }).waitFor();
     await accountPage.getByRole('button', { name: 'Enable test notifications' }).click();
     await accountPage.getByText('test-subscription', { exact: true }).waitFor();
+    await accountPage.getByRole('button', { name: 'Send me a test push' }).click();
+    await accountPage.getByText(/OneSignal accepted the test/).waitFor();
     await accountPage.getByRole('button', { name: 'Disable test notifications' }).click();
     await accountPage.getByRole('button', { name: 'Enable test notifications' }).waitFor();
     await accountPage.evaluate(() => {

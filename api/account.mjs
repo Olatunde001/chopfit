@@ -1,6 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
+import { pushPilotEmail, sendPilotPush } from '../server/push-test.mjs';
 import { authUrl, firstPartyCookie, neonCookies, providerHeaders, requestOrigin } from '../server/neon-auth.mjs';
 const databaseUrl = process.env.DATABASE_URL;
 const keys = authUrl && createRemoteJWKSet(new URL(process.env.NEON_AUTH_JWKS_URL || `${authUrl}/.well-known/jwks.json`));
@@ -28,7 +29,8 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (!authUrl || !databaseUrl) return res.status(503).json({ error: 'Accounts are unavailable.' });
   if (req.method === 'GET' && req.query?.config === '1') return res.status(200).json({ authUrl: '/api/auth' });
-  if (req.method !== 'GET' && req.method !== 'PUT' && req.method !== 'DELETE') return res.status(405).end();
+  const pushTest = req.method === 'POST' && req.query?.pushTest === '1';
+  if (req.method !== 'GET' && req.method !== 'PUT' && req.method !== 'DELETE' && !pushTest) return res.status(405).end();
 
   if (req.method !== 'GET' && req.headers.origin !== requestOrigin(req)) return res.status(403).end();
   let accountId;
@@ -58,6 +60,15 @@ export default async function handler(req, res) {
     const sql = neon(databaseUrl);
     const [user] = await sql`SELECT id, email FROM neon_auth."user" WHERE id = ${accountId}`;
     if (!user) return res.status(401).end();
+    if (pushTest) {
+      if (user.email?.toLowerCase() !== pushPilotEmail) return res.status(403).end();
+      const [identity] = await sql`
+        SELECT COALESCE(to_jsonb(account)->>'emailVerified', to_jsonb(account)->>'email_verified') AS verified
+        FROM neon_auth."user" AS account WHERE id = ${accountId}
+      `;
+      if (identity?.verified !== 'true') return res.status(403).json({ error: 'Verify your email before sending a test.' });
+      return await sendPilotPush(req, res);
+    }
     await database();
     if (req.method === 'DELETE') {
       const { confirmation, password, expectedAccountId } = req.body ?? {};
@@ -115,7 +126,7 @@ export default async function handler(req, res) {
       const [record] = await sql`SELECT data, revision FROM chopfit.account_data WHERE account_id = ${accountId}`;
       return res.status(200).json({
         ...(record ?? { data: {}, revision: 0 }),
-        pushPilot: user.email?.toLowerCase() === 'olatundeaboaba@gmail.com',
+        pushPilot: user.email?.toLowerCase() === pushPilotEmail,
       });
     }
 

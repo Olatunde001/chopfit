@@ -11,6 +11,8 @@ export function Reminders() {
   const [subscriptionId, setSubscriptionId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState('');
 
   useEffect(() => {
     if (showInstallSteps) return;
@@ -60,6 +62,27 @@ export function Reminders() {
     }
   }
 
+  async function sendTest() {
+    if (!subscriptionId || sending) return;
+    setSending(true);
+    setError('');
+    setStatus('');
+    try {
+      const response = await fetch('/api/account?pushTest=1', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subscriptionId }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.accepted) throw new Error(result?.error ?? 'Could not send the test push.');
+      setStatus('OneSignal accepted the test. Put ChopFit in the background and check your iPhone.');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not send the test push.');
+    } finally {
+      setSending(false);
+    }
+  }
+
   return (
     <section className="card">
       <h2>Push reminder test</h2>
@@ -77,7 +100,15 @@ export function Reminders() {
         {busy ? 'Updating notifications…' : subscriptionId ? 'Disable test notifications'
           : subscription ? 'Enable test notifications' : error ? 'Notifications unavailable' : 'Loading notifications…'}
       </button>}
-      {subscriptionId && <p role="status">Test subscription ID <code>{subscriptionId}</code></p>}
+      {subscriptionId && (
+        <>
+          <p>Test subscription ID <code>{subscriptionId}</code></p>
+          <button className="primary" type="button" onClick={sendTest} disabled={sending || busy}>
+            {sending ? 'Sending test…' : 'Send me a test push'}
+          </button>
+        </>
+      )}
+      {status && <p role="status">{status}</p>}
       {error && <p role="alert" className="error">{error}</p>}
     </section>
   );
