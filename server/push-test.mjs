@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 export const pushPilotEmail = 'olatundeaboaba@gmail.com';
 const appId = 'cbd56383-ebf1-4245-8bfa-e8e62bb47321';
-const subscriptionId = '93345f72-be70-4b8d-a835-36d8cc530fe5';
+const subscriptionId = 'adca62e4-aed4-4b9f-a762-dc0490268378';
 
 function requestId() {
   const minute = Math.floor(Date.now() / 60_000);
