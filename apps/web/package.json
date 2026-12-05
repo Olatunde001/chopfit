@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/main.tsx --bundle --minify --jsx=automatic --target=es2020 --alias:@mealprep/core=../../packages/core/src/index.ts --outfile=dist/app.js && cp public/index.html dist/index.html && cp src/styles.css dist/styles.css && cp public/logo.svg dist/logo.svg && cp public/favicon.svg dist/favicon.svg && cp public/OneSignalSDKWorker.js public/manifest.webmanifest dist/",
+    "build": "esbuild src/main.tsx --bundle --minify --jsx=automatic --target=es2020 --alias:@mealprep/core=../../packages/core/src/index.ts --outfile=dist/app.js && cp public/index.html dist/index.html && cp src/styles.css dist/styles.css && cp public/logo.svg dist/logo.svg && cp public/favicon.svg dist/favicon.svg && cp public/OneSignalSDKWorker.js public/manifest.webmanifest dist/ && node scripts/version-entry.mjs",
     "dev": "esbuild src/main.tsx --bundle --jsx=automatic --alias:@mealprep/core=../../packages/core/src/index.ts --outfile=dist/app.js --servedir=dist"
   },
   "dependencies": {

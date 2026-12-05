@@ -58,14 +58,13 @@ export default async function handler(req, res) {
 
   try {
     const sql = neon(databaseUrl);
-    const [user] = await sql`SELECT id, email FROM neon_auth."user" WHERE id = ${accountId}`;
+    const [user] = await sql`
+      SELECT id, COALESCE(to_jsonb(account)->>'emailVerified', to_jsonb(account)->>'email_verified') AS verified
+      FROM neon_auth."user" AS account WHERE id = ${accountId}
+    `;
     if (!user) return res.status(401).end();
     if (reminderPilot) {
-      const [identity] = await sql`
-        SELECT COALESCE(to_jsonb(account)->>'emailVerified', to_jsonb(account)->>'email_verified') AS verified
-        FROM neon_auth."user" AS account WHERE id = ${accountId}
-      `;
-      if (identity?.verified !== 'true') return res.status(403).json({ error: 'Verify your email to use inactivity reminders.' });
+      if (user.verified !== 'true') return res.status(403).json({ error: 'Verify your email to use inactivity reminders.' });
       await database();
       return await reminderPreference(sql, accountId, req, res);
     }
@@ -126,6 +125,7 @@ export default async function handler(req, res) {
       const [record] = await sql`SELECT data, revision FROM chopfit.account_data WHERE account_id = ${accountId}`;
       return res.status(200).json({
         ...(record ?? { data: {}, revision: 0 }),
+        emailVerified: user.verified === 'true',
       });
     }
 

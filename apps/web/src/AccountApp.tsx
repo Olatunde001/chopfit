@@ -16,7 +16,7 @@ function guestSelected(): boolean {
   }
 }
 
-type Snapshot = { revision: number; data: Record<string, string> };
+type Snapshot = { revision: number; data: Record<string, string>; emailVerified?: boolean };
 
 async function accountRequest(snapshot?: Snapshot) {
   const response = await fetch('/api/account', {
@@ -92,7 +92,7 @@ export function AccountApp() {
         if (await save(auth, session.user.id) && state.dirty) await save(auth, session.user.id);
       }, 600);
     });
-    setUser(session.user);
+    setUser({ ...session.user, emailVerified: snapshot.emailVerified ?? session.user.emailVerified });
     window.scrollTo(0, 0);
     setOfferImport(snapshot.revision === 0 && Object.keys(readDeviceData(localStorage)).length > 0);
   }

@@ -432,7 +432,16 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
             </div>
             <button type="button" className="secondary" onClick={editProfile}>{saved ? 'Edit profile' : 'Set up my plan'}</button>
           </section>
-          {pushReminders && <Reminders />}
+          {signedIn && (pushReminders ? <Reminders /> : (
+            <section className="card">
+              <h2>Inactivity reminders</h2>
+              <p className="hint">Verify your email in Your account to manage reminders.</p>
+              <button className="secondary" type="button"
+                onClick={() => document.getElementById('account')?.scrollIntoView({ block: 'start' })}>
+                Go to Your account
+              </button>
+            </section>
+          ))}
           {saved && savedAnalysis?.eligible && (
             <>
               <section className="card profile-target">
