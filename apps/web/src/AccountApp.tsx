@@ -18,9 +18,10 @@ function guestSelected(): boolean {
 
 type Snapshot = { revision: number; data: Record<string, string>; emailVerified?: boolean };
 
-async function accountRequest(snapshot?: Snapshot) {
+async function accountRequest(snapshot?: Snapshot, signal?: AbortSignal) {
   const response = await fetch('/api/account', {
     method: snapshot ? 'PUT' : 'GET',
+    signal,
     headers: snapshot ? { 'Content-Type': 'application/json' } : undefined,
     body: snapshot ? JSON.stringify(snapshot) : undefined,
   });
@@ -79,8 +80,9 @@ export function AccountApp() {
     return state.pending;
   }
 
-  async function loadAccount(auth: Client, session: Session) {
-    const snapshot: Snapshot = await accountRequest();
+  async function loadAccount(auth: Client, session: Session, signal?: AbortSignal) {
+    const snapshot: Snapshot = await accountRequest(undefined, signal);
+    if (signal?.aborted) return;
     const state = sync.current;
     state.revision = snapshot.revision;
     state.dirty = false;
@@ -98,23 +100,37 @@ export function AccountApp() {
   }
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setNote('Connecting to your account took too long. Try again or continue as a guest.');
+      setLoading(false);
+    }, 10_000);
+
     async function start() {
       try {
-        const response = await fetch('/api/account?config=1');
+        const response = await fetch('/api/account?config=1', { signal });
         if (!response.ok) return;
         const config = await response.json();
-        if (!config.authUrl) return;
+        if (!config.authUrl || signal.aborted) return;
         const auth = createAuthClient(new URL(config.authUrl, window.location.origin).href);
         setClient(() => auth);
         const { data } = await auth.getSession();
-        if (data?.session && data.user) await loadAccount(auth, data);
+        if (!signal.aborted && data?.session && data.user) await loadAccount(auth, data, signal);
       } catch {
-        setNote('Could not load your account. Guest mode is available.');
+        if (!signal.aborted) setNote('Could not load your account. Try again or continue as a guest.');
       } finally {
-        setLoading(false);
+        window.clearTimeout(timeout);
+        if (!signal.aborted) setLoading(false);
       }
     }
+
     void start();
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -410,7 +426,12 @@ export function AccountApp() {
             ) : <p>Account sign-in is unavailable right now.</p>}
             <button type="button" className="secondary" onClick={enterGuest}>Continue as guest</button>
             <p className="hint">Guest data stays in this browser.</p>
-            {note && <p role="status">{note}</p>}
+            {note && (
+              <>
+                <p role="status">{note}</p>
+                <button type="button" className="secondary" onClick={() => window.location.reload()}>Reload ChopFit</button>
+              </>
+            )}
           </section>
         )}
       </main>

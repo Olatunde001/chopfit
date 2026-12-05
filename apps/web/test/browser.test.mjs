@@ -393,6 +393,32 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     assert.ok(backup.data['fitplan.profile.v1']);
     assert.equal(backup.data['fitplan.session.v1'], undefined);
     assert.deepEqual(errors, []);
+
+    const stalledPage = await browser.newPage();
+    await stalledPage.clock.install();
+    let releaseSession;
+    const heldSession = new Promise((resolve) => { releaseSession = resolve; });
+    await stalledPage.route('**/api/account?config=1', (route) => route.fulfill({ json: { authUrl: '/mock-auth' } }));
+    await stalledPage.route('**/mock-auth/**', async (route) => {
+      await heldSession;
+      return route.fulfill({ json: { session: null, user: null } });
+    });
+    await stalledPage.goto(origin);
+    await stalledPage.getByText('Getting things ready…').waitFor();
+    await stalledPage.clock.fastForward(10_100);
+    await stalledPage.getByText(/Connecting to your account took too long/).waitFor();
+    await stalledPage.getByRole('button', { name: 'Continue as guest' }).click();
+    await stalledPage.getByRole('tab', { name: 'Plan' }).waitFor();
+    releaseSession();
+    await stalledPage.close();
+
+    const failedBundlePage = await browser.newPage();
+    await failedBundlePage.clock.install();
+    await failedBundlePage.route('**/app.js?*', (route) => route.abort());
+    await failedBundlePage.goto(origin);
+    await failedBundlePage.clock.fastForward(15_100);
+    await failedBundlePage.getByRole('button', { name: 'Reload ChopFit' }).waitFor();
+    await failedBundlePage.close();
   } finally {
     await browser?.close();
     await new Promise((resolve) => server.close(resolve));

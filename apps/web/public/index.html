@@ -58,7 +58,8 @@
           </g>
         </svg>
         <h1>ChopFit</h1>
-        <p role="status">Getting things ready…</p>
+        <p role="status" id="startup-status">Getting things ready…</p>
+        <button type="button" id="startup-retry" hidden>Reload ChopFit</button>
       </div>
     </main>
     <script>
@@ -70,6 +71,15 @@
         supabaseUrl: "",
         supabaseAnonKey: ""
       };
+    </script>
+    <script>
+      var startupRetry = document.getElementById('startup-retry');
+      startupRetry.addEventListener('click', function () { window.location.reload(); });
+      window.setTimeout(function () {
+        if (document.getElementById('root').firstChild) return;
+        document.getElementById('startup-status').textContent = 'ChopFit is taking longer than expected to load.';
+        startupRetry.hidden = false;
+      }, 15000);
     </script>
     <script src="/app.js"></script>
   </body>

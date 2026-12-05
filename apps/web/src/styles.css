@@ -629,3 +629,14 @@ dialog.workout-player { position: fixed; width: min(540px, calc(100% - 24px)); m
   max-width: 320px;
   height: auto;
 }
+
+#startup-retry {
+  margin: 16px auto 0;
+  padding: 10px 16px;
+  border: 1px solid #f9ca68;
+  border-radius: 10px;
+  background: transparent;
+  color: #f9ca68;
+  font: inherit;
+  cursor: pointer;
+}
