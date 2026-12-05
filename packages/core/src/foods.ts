@@ -7,7 +7,8 @@ export type FoodCategory =
   | 'protein'
   | 'legume'
   | 'snack'
-  | 'fruit';
+  | 'fruit'
+  | 'vegetable';
 
 import { RECIPES, recipeKcalPer100g, type OilLevel } from './recipes.ts';
 
@@ -60,7 +61,8 @@ const BASE_FOODS: readonly Food[] = [
   food('eba', 'Eba (garri)', 'swallow', 150, [['medium wrap', 270], ['small wrap', 180]]),
   food('pounded_yam', 'Pounded yam', 'swallow', 130, [['medium wrap', 270]]),
   food('amala', 'Amala', 'swallow', 115, [['medium wrap', 300]]),
-  food('fufu', 'Fufu', 'swallow', 140, [['medium wrap', 270]]),
+  food('fufu', 'Fufu', 'swallow', 140, [['medium wrap', 270], ['small wrap', 180]]),
+  food('semo', 'Semo (semovita)', 'swallow', 125, [['medium wrap', 270], ['small wrap', 180]], 'estimate', 'Prepared weight. The estimate varies with how much water is used.'),
 
   // Rice
   food('jollof_rice', 'Jollof rice', 'rice', 150, [['plate', 350], ['cup', 160]], 'estimate', 'Varies with oil used.'),
@@ -74,6 +76,12 @@ const BASE_FOODS: readonly Food[] = [
   food('fried_plantain', 'Fried plantain (dodo)', 'starch', 230, [['serving', 100]]),
   food('pap_ogi', 'Pap (ogi), plain', 'starch', 50, [['cup', 240]], 'estimate', 'Add roughly 100 kcal for milk and sugar.'),
   food('bread', 'Bread', 'starch', 265, [['slice', 30]]),
+  food('spaghetti', 'Spaghetti (cooked, plain)', 'starch', 158, [['cup', 140], ['serving', 200]], 'estimate', 'Cooked pasta before adding sauce or oil.'),
+  food('macaroni', 'Macaroni (cooked, plain)', 'starch', 158, [['cup', 140], ['serving', 200]], 'estimate', 'Cooked pasta before adding sauce or oil.'),
+
+  // Salads
+  food('coleslaw', 'Coleslaw (with dressing)', 'vegetable', 150, [['side serving', 80], ['cup', 150]], 'estimate', 'Assumes a creamy dressing. The amount of mayonnaise changes the estimate.'),
+  food('vegetable_salad', 'Vegetable salad (undressed)', 'vegetable', 25, [['cup', 100], ['side serving', 150]], 'estimate', 'Plain mixed vegetables. Dressing and toppings are separate.'),
 
   // Soups
   food('egusi_soup', 'Egusi soup (with meat/fish)', 'soup', 150, [['serving', 300]], 'estimate', 'High in oil and melon seed.'),

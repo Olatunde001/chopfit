@@ -309,6 +309,22 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await page.getByRole('button', { name: 'Log a different dinner' }).click();
     const recent = page.getByLabel('Log a recent meal again');
     await recent.selectOption({ label: 'Beans and dodo · one bowl' });
+    await page.getByRole('button', { name: 'Log a different snack' }).click();
+    await page.getByLabel('What did you eat?').selectOption('library');
+    const foodPicker = page.getByLabel('Food', { exact: true });
+    await foodPicker.waitFor();
+    const options = await foodPicker.locator('option').evaluateAll((nodes) => nodes.map((node) => node.value));
+    for (const food of ['coleslaw', 'vegetable_salad', 'spaghetti', 'macaroni', 'fufu', 'semo']) {
+      assert.ok(options.includes(food));
+    }
+    await foodPicker.selectOption('semo');
+    await page.getByLabel('Portion', { exact: true }).selectOption('180');
+    await page.getByRole('button', { name: 'Save snack' }).click();
+    await page.getByText(/Logged: Semo.*small wrap.*225 kcal/).waitFor();
+    await page.getByRole('button', { name: 'Edit logged snack' }).click();
+    assert.equal(await foodPicker.inputValue(), 'semo');
+    assert.equal(await page.getByLabel('Portion', { exact: true }).inputValue(), '180');
+    await page.getByRole('button', { name: 'Close meal editor' }).click();
     await openTab('Workouts');
     const monday = page.locator('#panel-workouts section').filter({ has: page.getByRole('heading', { name: /^Monday/ }) });
     const workout = await monday.locator('.meal-name').evaluate((node) => node.firstChild.textContent.trim());

@@ -14,6 +14,7 @@ export interface MealCheckIn {
   name: string;
   portion?: string;
   kcal?: number;
+  libraryPortion?: { foodId: string; grams: number };
 }
 
 export function loadMealCheckIns(): Record<string, MealCheckIn> {

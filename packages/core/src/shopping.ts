@@ -111,6 +111,11 @@ const INGREDIENT_SHOP: Record<string, ShopDef> = {
 const FOOD_SHOP: Record<string, ShopDef> = {
   amala: def('amala', 'Amala (flour or ready-made)', 'Grains, flours & bread', { count: { singular: 'wrap', plural: 'wraps', grams: 300 } }),
   fufu: def('fufu', 'Fufu (flour or ready-made)', 'Grains, flours & bread', { count: { singular: 'wrap', plural: 'wraps', grams: 270 } }),
+  semo: def('semo', 'Semo (semovita or ready-made)', 'Grains, flours & bread', { count: { singular: 'wrap', plural: 'wraps', grams: 270 } }),
+  spaghetti: def('spaghetti', 'Spaghetti (dry)', 'Grains, flours & bread', { factor: 0.45 }),
+  macaroni: def('macaroni', 'Macaroni (dry)', 'Grains, flours & bread', { factor: 0.45 }),
+  coleslaw: def('coleslaw', 'Coleslaw (prepared)', 'Vegetables & fruit'),
+  vegetable_salad: def('vegetable_salad', 'Mixed salad vegetables', 'Vegetables & fruit'),
   white_rice: def('rice', 'Rice (uncooked)', 'Grains, flours & bread', { factor: COOKED_TO_RAW_RICE }),
   bread: def('bread', 'Bread', 'Grains, flours & bread', { count: { singular: 'slice', plural: 'slices', grams: 30 } }),
   boiled_yam: def('yam', 'Yam', 'Tubers & plantain'),

@@ -1,9 +1,11 @@
 import { MealScan } from './MealScan.tsx';
 import { appStorage } from './deviceData.ts';
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import {
   buildShoppingList,
   getFood,
+  foodsFor,
+  kcalForGrams,
   planWeek,
   PROTEIN_OPTIONS,
   type ProteinChoice,
@@ -340,6 +342,7 @@ export function Meals({ analysis, protein, onProteinChange, onVerifyEmail }: {
             <MealLog
               key={`${mealDate}:${meal.slot}`}
               meal={meal}
+              oil={oil}
               entry={checkIns[`${mealDate}:${meal.slot}`]}
               recent={Object.entries(checkIns).filter(([key]) => key !== `${mealDate}:${meal.slot}`)
                 .sort(([a], [b]) => b.localeCompare(a)).slice(0, 7).map(([, entry]) => entry)}
@@ -380,17 +383,25 @@ export function Meals({ analysis, protein, onProteinChange, onVerifyEmail }: {
   );
 }
 
-function MealLog({ meal, entry, recent, save }: {
+function MealLog({ meal, entry, recent, save, oil }: {
   meal: PlannedMeal;
+  oil: OilLevel;
   entry?: MealCheckIn;
   recent: MealCheckIn[];
   save: (entry: MealCheckIn | null) => boolean;
 }) {
   const [editing, setEditing] = useState(false);
-  const [mode, setMode] = useState<'portion' | 'other'>('portion');
+  const [mode, setMode] = useState<'portion' | 'other' | 'library'>('portion');
   const [multiplier, setMultiplier] = useState('1');
   const [name, setName] = useState('');
   const [portion, setPortion] = useState('');
+  const foodFieldId = useId();
+  const [foodId, setFoodId] = useState('');
+  const [grams, setGrams] = useState('');
+  const foods = useMemo(() => [...foodsFor(oil)].sort((a, b) => a.name.localeCompare(b.name)), [oil]);
+  const chosenFood = foods.find((food) => food.id === foodId);
+  const chosenPortion = chosenFood?.portions.find((option) => option.grams === Number(grams));
+  const estimatedKcal = chosenFood && chosenPortion ? kcalForGrams(chosenFood, chosenPortion.grams) : undefined;
   const label = SLOT_LABEL[meal.slot].toLowerCase();
 
   return (
@@ -406,7 +417,10 @@ function MealLog({ meal, entry, recent, save }: {
         if (!editing) {
           const planned = !entry || entry.name === meal.name;
           const ratio = entry?.portion?.match(/^([0-9.]+) × planned portion$/)?.[1];
-          setMode(planned ? 'portion' : 'other');
+          const savedFood = foods.find((food) => food.id === entry?.libraryPortion?.foodId);
+          setMode(savedFood ? 'library' : planned ? 'portion' : 'other');
+          setFoodId(savedFood?.id ?? '');
+          setGrams(savedFood && entry?.libraryPortion ? String(entry.libraryPortion.grams) : '');
           setMultiplier(ratio ?? '1');
           setName(entry?.name ?? '');
           setPortion(entry?.portion ?? '');
@@ -418,14 +432,24 @@ function MealLog({ meal, entry, recent, save }: {
       {editing && (
         <form onSubmit={(event) => {
           event.preventDefault();
+          if (mode === 'library') {
+            if (chosenFood && chosenPortion && save({
+              name: chosenFood.name,
+              portion: `${chosenPortion.label} (${chosenPortion.grams} g)`,
+              kcal: estimatedKcal,
+              libraryPortion: { foodId: chosenFood.id, grams: chosenPortion.grams },
+            })) setEditing(false);
+            return;
+          }
           const logged = mode === 'portion'
             ? { name: meal.name, portion: `${multiplier} × planned portion`, kcal: Math.round(meal.kcal * Number(multiplier)) }
             : { name: name.trim(), portion: portion.trim() || undefined };
           if (logged.name && save(logged)) setEditing(false);
         }}>
           <label>What did you eat?
-            <select value={mode} onChange={(event) => setMode(event.target.value === 'other' ? 'other' : 'portion')}>
+            <select value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}>
               <option value="portion">Planned meal, different portion</option>
+              <option value="library">Choose a food</option>
               <option value="other">A different dish</option>
             </select>
           </label>
@@ -435,6 +459,29 @@ function MealLog({ meal, entry, recent, save }: {
                 {['0.25', '0.5', '0.75', '1', '1.5', '2'].map((value) => <option key={value} value={value}>{value} ×</option>)}
               </select>
             </label>
+          ) : mode === 'library' ? (
+            <>
+              <label htmlFor={foodFieldId}>Food</label>
+              <select id={foodFieldId} required value={foodId} onChange={(event) => {
+                const next = foods.find((food) => food.id === event.target.value);
+                setFoodId(event.target.value);
+                setGrams(next ? String(next.portions[0]?.grams ?? '') : '');
+              }}>
+                <option value="">Choose a food</option>
+                {foods.map((food) => <option key={food.id} value={food.id}>{food.name}</option>)}
+              </select>
+              {chosenFood && (
+                <>
+                  <label htmlFor={`${foodFieldId}-portion`}>Portion</label>
+                  <select id={`${foodFieldId}-portion`} required value={grams} onChange={(event) => setGrams(event.target.value)}>
+                    {chosenFood.portions.map((option) => (
+                      <option key={option.label} value={option.grams}>{option.label} ({option.grams} g)</option>
+                    ))}
+                  </select>
+                  <p className="hint">About {estimatedKcal} kcal. {chosenFood.note}</p>
+                </>
+              )}
+            </>
           ) : (
             <>
               <label>Dish name<input value={name} maxLength={100} required onChange={(event) => setName(event.target.value)} /></label>
