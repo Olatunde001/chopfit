@@ -47,7 +47,8 @@ export function Reminders() {
       const update = () => setSubscriptionId(push.optedIn && push.token ? push.id : null);
       push.addEventListener('change', update);
       cleanup = () => push.removeEventListener('change', update);
-      setSdk(client);
+      // OneSignal exposes a class. Store it without letting React call it as a state updater.
+      setSdk(() => client);
       update();
     }).catch(() => {
       if (active) setError('Could not load notifications. Reopen ChopFit to try again.');

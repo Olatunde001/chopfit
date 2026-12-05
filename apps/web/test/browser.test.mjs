@@ -109,14 +109,14 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
           addEventListener() {},
           removeEventListener() {},
         };
-        for (const init of window.OneSignalDeferred) init({
-          async init(options) {
+        class MockOneSignal {
+          static async init(options) {
             if (options.appId !== 'cbd56383-ebf1-4245-8bfa-e8e62bb47321') throw Error('Unexpected App ID');
             if (options.notificationClickHandlerMatch !== 'origin' || options.notificationClickHandlerAction !== 'focus') {
               throw Error('Notification taps must focus the existing app window');
             }
-          },
-          Notifications: {
+          }
+          static Notifications = {
             isPushSupported: () => true,
             addEventListener(event, listener) {
               if (event === 'click') window.mockPushClick = listener;
@@ -124,9 +124,10 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
             removeEventListener(event, listener) {
               if (event === 'click' && window.mockPushClick === listener) delete window.mockPushClick;
             },
-          },
-          User: { PushSubscription: push, onesignalId: 'test-user' },
-        });
+          };
+          static User = { PushSubscription: push, onesignalId: 'test-user' };
+        }
+        for (const init of window.OneSignalDeferred) init(MockOneSignal);
       `,
     }));
     let scanRequests = 0;
