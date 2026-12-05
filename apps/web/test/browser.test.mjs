@@ -81,6 +81,16 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
       }
       return route.fulfill({ json: { ...snapshot, pushPilot: true } });
     });
+    let remindersEnabled = false;
+    await accountPage.route('**/api/account?reminderPilot=1', (route) => {
+      if (route.request().method() === 'POST') {
+        const { action, subscriptionId } = route.request().postDataJSON();
+        if (action === 'activity') return route.fulfill({ status: 204 });
+        if (action === 'enable') assert.equal(subscriptionId, 'test-subscription');
+        remindersEnabled = action === 'enable';
+      }
+      return route.fulfill({ json: { ready: true, enabled: remindersEnabled } });
+    });
     await accountPage.route('**/api/account?pushTest=1', (route) => {
       assert.equal(route.request().method(), 'POST');
       assert.deepEqual(route.request().postDataJSON(), { subscriptionId: 'test-subscription' });
@@ -197,6 +207,10 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await accountPage.getByRole('status').filter({ hasText: 'Email verified. You can now scan a meal.' }).waitFor();
     await accountPage.getByRole('button', { name: 'Enable test notifications' }).click();
     await accountPage.getByText('test-subscription', { exact: true }).waitFor();
+    await accountPage.getByRole('button', { name: 'Start inactivity reminders' }).click();
+    await accountPage.getByRole('button', { name: 'Pause inactivity reminders' }).waitFor();
+    await accountPage.getByRole('button', { name: 'Pause inactivity reminders' }).click();
+    await accountPage.getByRole('button', { name: 'Start inactivity reminders' }).waitFor();
     await accountPage.getByRole('button', { name: 'Send me a test push' }).click();
     await accountPage.getByText(/OneSignal accepted the test/).waitFor();
     await accountPage.waitForFunction(() => typeof window.mockPushClick === 'function');

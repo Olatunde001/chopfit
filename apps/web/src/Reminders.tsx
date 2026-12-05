@@ -9,6 +9,44 @@ export function Reminders() {
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState('');
+  const [schedule, setSchedule] = useState<{ ready: boolean; enabled: boolean }>();
+  const [savingSchedule, setSavingSchedule] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/account?reminderPilot=1', { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        setSchedule(await response.json());
+      }).catch(() => {
+        if (!controller.signal.aborted) setError('Could not load the inactivity reminder setting.');
+      });
+    return () => controller.abort();
+  }, []);
+
+  async function saveSchedule(enabled: boolean) {
+    const response = await fetch('/api/account?reminderPilot=1', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: enabled ? 'enable' : 'disable', subscriptionId }),
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result) throw new Error(result?.error ?? 'Could not update inactivity reminders.');
+    setSchedule(result);
+  }
+
+  async function toggleSchedule() {
+    if (!schedule || savingSchedule) return;
+    setSavingSchedule(true);
+    setError('');
+    try {
+      await saveSchedule(!schedule.enabled);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not update inactivity reminders.');
+    } finally {
+      setSavingSchedule(false);
+    }
+  }
 
   useEffect(() => {
     if (showInstallSteps) return;
@@ -41,6 +79,7 @@ export function Reminders() {
     setError('');
     try {
       if (subscription.optedIn) {
+        if (schedule?.enabled) await saveSchedule(false);
         await subscription.optOut();
       } else {
         await subscription.optIn();
@@ -82,7 +121,7 @@ export function Reminders() {
   return (
     <section className="card">
       <h2>Push reminder test</h2>
-      <p className="hint">Enable notifications on this device to receive a test reminder. The inactivity schedule is paused.</p>
+      <p className="hint">Enable notifications on this device to receive a test reminder. </p>
       {showInstallSteps ? (
         <>
           <p>On iPhone and iPad, open ChopFit from your Home Screen to enable push notifications.</p>
@@ -92,7 +131,7 @@ export function Reminders() {
             <li>Return to <strong>Profile</strong> and tap <strong>Enable test notifications</strong>.</li>
           </ol>
         </>
-      ) : <button className="secondary" type="button" onClick={togglePush} disabled={!subscription || busy}>
+      ) : <button className="secondary" type="button" onClick={togglePush} disabled={!subscription || busy || savingSchedule}>
         {busy ? 'Updating notifications…' : subscriptionId ? 'Disable test notifications'
           : subscription ? 'Enable test notifications' : error ? 'Notifications unavailable' : 'Loading notifications…'}
       </button>}
@@ -104,6 +143,14 @@ export function Reminders() {
           </button>
         </>
       )}
+      <h3>Inactivity reminder pilot</h3>
+      <p className="hint">Get a reminder after 2, 5, 7, 14, and 28 days away. Opening ChopFit resets the schedule.</p>
+      {schedule?.ready ? (
+        <button className="secondary" type="button" onClick={toggleSchedule}
+          disabled={busy || savingSchedule || (!schedule.enabled && !subscriptionId)}>
+          {schedule.enabled ? 'Pause inactivity reminders' : 'Start inactivity reminders'}
+        </button>
+      ) : schedule && <p className="hint">The daily job is awaiting configuration.</p>}
       {status && <p role="status">{status}</p>}
       {error && <p role="alert" className="error">{error}</p>}
     </section>

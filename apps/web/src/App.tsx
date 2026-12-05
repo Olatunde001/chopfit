@@ -119,7 +119,10 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushPilot 
   const [form, setForm] = useState<FormState>(loadForm);
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>(() => new URLSearchParams(window.location.search).get('tab') === 'workouts' ? 'workouts' : 'plan');
+  const [tab, setTab] = useState<Tab>(() => {
+    const destination = new URLSearchParams(window.location.search).get('tab');
+    return destination === 'workouts' || destination === 'meals' ? destination : 'plan';
+  });
   const [step, setStep] = useState(0);
   const [editing, setEditing] = useState(false);
   const [workoutSettings, setWorkoutSettings] = useState(loadSettings);
@@ -142,7 +145,8 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushPilot 
     loadOneSignal().then(({ Notifications }) => {
       if (!active) return;
       const onClick: Parameters<typeof Notifications.addEventListener>[1] = ({ notification }) => {
-        if (notification?.additionalData?.chopfitDestination === 'workouts') goTo('workouts');
+        const destination = notification?.additionalData?.chopfitDestination;
+        if (destination === 'workouts' || destination === 'meals' || destination === 'plan') goTo(destination);
       };
       Notifications.addEventListener('click', onClick);
       cleanup = () => Notifications.removeEventListener('click', onClick);
@@ -154,6 +158,26 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushPilot 
       cleanup?.();
     };
   }, [pushPilot, goTo]);
+
+  useEffect(() => {
+    if (!pushPilot) return;
+    const recordActivity = () => {
+      if (document.visibilityState !== 'visible') return;
+      void fetch('/api/account?reminderPilot=1', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'activity' }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+    recordActivity();
+    document.addEventListener('visibilitychange', recordActivity);
+    const heartbeat = window.setInterval(recordActivity, 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', recordActivity);
+      window.clearInterval(heartbeat);
+    };
+  }, [pushPilot]);
 
   // The details the current plan was generated from; set on first load if valid, and on each successful submit.
   const [saved, setSaved] = useState<FormState | null>(() => {
