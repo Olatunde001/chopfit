@@ -11,6 +11,8 @@ export function Reminders() {
   const [status, setStatus] = useState('');
   const [schedule, setSchedule] = useState<{ ready: boolean; enabled: boolean }>();
   const [savingSchedule, setSavingSchedule] = useState(false);
+  const [scheduleLoadFailed, setScheduleLoadFailed] = useState(false);
+  const [scheduleLoadAttempt, setScheduleLoadAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -19,10 +21,10 @@ export function Reminders() {
         if (!response.ok) throw new Error();
         setSchedule(await response.json());
       }).catch(() => {
-        if (!controller.signal.aborted) setError('Could not load the inactivity reminder setting.');
+        if (!controller.signal.aborted) setScheduleLoadFailed(true);
       });
     return () => controller.abort();
-  }, []);
+  }, [scheduleLoadAttempt]);
 
   async function saveSchedule(enabled: boolean) {
     const response = await fetch('/api/account?reminderPilot=1', {
@@ -150,7 +152,16 @@ export function Reminders() {
           disabled={busy || savingSchedule || (!schedule.enabled && !subscriptionId)}>
           {schedule.enabled ? 'Pause inactivity reminders' : 'Start inactivity reminders'}
         </button>
-      ) : schedule && <p className="hint">The daily job is awaiting configuration.</p>}
+      ) : schedule ? <p className="hint">The daily job is awaiting configuration.</p>
+        : scheduleLoadFailed ? (
+          <>
+            <p className="error" role="alert">Could not load the inactivity reminder setting.</p>
+            <button className="secondary" type="button" onClick={() => {
+              setScheduleLoadFailed(false);
+              setScheduleLoadAttempt((attempt) => attempt + 1);
+            }}>Retry loading reminders</button>
+          </>
+        ) : <p role="status">Loading inactivity reminders…</p>}
       {status && <p role="status">{status}</p>}
       {error && <p role="alert" className="error">{error}</p>}
     </section>

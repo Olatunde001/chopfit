@@ -21,12 +21,24 @@ export function pilotReady() {
 
 let schemaReady;
 function ensureTable(sql) {
-  schemaReady ??= sql`CREATE TABLE IF NOT EXISTS chopfit.reminder_pilot (
-    account_id text PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
-    subscription_id text NOT NULL,
-    last_opened_at timestamptz NOT NULL DEFAULT now(),
-    last_sent_day integer NOT NULL DEFAULT 0
-  )`.catch((error) => { schemaReady = undefined; throw error; });
+  schemaReady ??= sql`DO $$
+    DECLARE auth_id_type text;
+    BEGIN
+      PERFORM pg_advisory_xact_lock(hashtext('chopfit.reminder_pilot.schema'));
+      IF to_regclass('chopfit.reminder_pilot') IS NULL THEN
+        SELECT format_type(atttypid, atttypmod) INTO STRICT auth_id_type
+          FROM pg_attribute
+          WHERE attrelid = 'neon_auth."user"'::regclass AND attname = 'id';
+        EXECUTE format(
+          'CREATE TABLE chopfit.reminder_pilot (
+            account_id %s PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+            subscription_id text NOT NULL,
+            last_opened_at timestamptz NOT NULL DEFAULT now(),
+            last_sent_day integer NOT NULL DEFAULT 0
+          )', auth_id_type
+        );
+      END IF;
+    END $$`.catch((error) => { schemaReady = undefined; throw error; });
   return schemaReady;
 }
 
