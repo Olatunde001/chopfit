@@ -45,6 +45,7 @@ export {
   type RecipeIngredient,
 } from './recipes.ts';
 export {
+  mealSuggestions,
   planDay,
   planWeek,
   swapMeal,

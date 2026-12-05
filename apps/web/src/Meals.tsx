@@ -6,6 +6,7 @@ import {
   getFood,
   foodsFor,
   kcalForGrams,
+  mealSuggestions,
   planWeek,
   PROTEIN_OPTIONS,
   type ProteinChoice,
@@ -391,12 +392,16 @@ function MealLog({ meal, entry, recent, save, oil }: {
   save: (entry: MealCheckIn | null) => boolean;
 }) {
   const [editing, setEditing] = useState(false);
-  const [mode, setMode] = useState<'portion' | 'other' | 'library'>('portion');
+  const [mode, setMode] = useState<'portion' | 'other' | 'library' | 'suggestions'>('suggestions');
   const [multiplier, setMultiplier] = useState('1');
   const [name, setName] = useState('');
   const [portion, setPortion] = useState('');
   const foodFieldId = useId();
   const [foodId, setFoodId] = useState('');
+  const [suggestionId, setSuggestionId] = useState('');
+  const [suggestionMultiplier, setSuggestionMultiplier] = useState('1');
+  const suggestions = useMemo(() => mealSuggestions(meal.slot, oil), [meal.slot, oil]);
+  const suggestion = suggestions.find((option) => option.templateId === suggestionId);
   const [grams, setGrams] = useState('');
   const foods = useMemo(() => [...foodsFor(oil)].sort((a, b) => a.name.localeCompare(b.name)), [oil]);
   const chosenFood = foods.find((food) => food.id === foodId);
@@ -418,7 +423,10 @@ function MealLog({ meal, entry, recent, save, oil }: {
           const planned = !entry || entry.name === meal.name;
           const ratio = entry?.portion?.match(/^([0-9.]+) × planned portion$/)?.[1];
           const savedFood = foods.find((food) => food.id === entry?.libraryPortion?.foodId);
-          setMode(savedFood ? 'library' : planned ? 'portion' : 'other');
+          const savedSuggestion = suggestions.find((option) => option.templateId === entry?.suggestion?.templateId);
+          setMode(savedSuggestion || !entry ? 'suggestions' : savedFood ? 'library' : planned ? 'portion' : 'other');
+          setSuggestionId(savedSuggestion?.templateId ?? '');
+          setSuggestionMultiplier(entry?.suggestion?.multiplier ?? '1');
           setFoodId(savedFood?.id ?? '');
           setGrams(savedFood && entry?.libraryPortion ? String(entry.libraryPortion.grams) : '');
           setMultiplier(ratio ?? '1');
@@ -432,6 +440,15 @@ function MealLog({ meal, entry, recent, save, oil }: {
       {editing && (
         <form onSubmit={(event) => {
           event.preventDefault();
+          if (mode === 'suggestions') {
+            if (suggestion && save({
+              name: suggestion.name,
+              portion: `${suggestionMultiplier} × suggested serving`,
+              kcal: Math.round(suggestion.kcal * Number(suggestionMultiplier)),
+              suggestion: { templateId: suggestion.templateId, multiplier: suggestionMultiplier },
+            })) setEditing(false);
+            return;
+          }
           if (mode === 'library') {
             if (chosenFood && chosenPortion && save({
               name: chosenFood.name,
@@ -448,12 +465,33 @@ function MealLog({ meal, entry, recent, save, oil }: {
         }}>
           <label>What did you eat?
             <select value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}>
+              <option value="suggestions">Suggested {label} ideas</option>
               <option value="portion">Planned meal, different portion</option>
               <option value="library">Choose a food</option>
-              <option value="other">A different dish</option>
+              <option value="other">Enter a dish manually</option>
             </select>
           </label>
-          {mode === 'portion' ? (
+          {mode === 'suggestions' ? (
+            <>
+              <label htmlFor={`${foodFieldId}-suggestion`}>Suggested {label}</label>
+              <select id={`${foodFieldId}-suggestion`} required value={suggestionId} onChange={(event) => {
+                setSuggestionId(event.target.value);
+                setSuggestionMultiplier('1');
+              }}>
+                <option value="">Choose a meal</option>
+                {suggestions.map((option) => <option key={option.templateId} value={option.templateId}>{option.name}</option>)}
+              </select>
+              {suggestion && (
+                <>
+                  <label htmlFor={`${foodFieldId}-serving`}>Suggested serving</label>
+                  <select id={`${foodFieldId}-serving`} value={suggestionMultiplier} onChange={(event) => setSuggestionMultiplier(event.target.value)}>
+                    {['0.5', '1', '1.5', '2'].map((size) => <option key={size} value={size}>{size} ×</option>)}
+                  </select>
+                  <p className="hint">About {Math.round(suggestion.kcal * Number(suggestionMultiplier))} kcal.</p>
+                </>
+              )}
+            </>
+          ) : mode === 'portion' ? (
             <label>Portion of planned meal
               <select value={multiplier} onChange={(event) => setMultiplier(event.target.value)}>
                 {['0.25', '0.5', '0.75', '1', '1.5', '2'].map((value) => <option key={value} value={value}>{value} ×</option>)}

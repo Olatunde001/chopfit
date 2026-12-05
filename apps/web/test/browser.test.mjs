@@ -240,7 +240,12 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await scanner.getByText('Blank additional foods are skipped.').waitFor();
     assert.equal(await saveEstimate.isEnabled(), true);
     await scanner.getByRole('group', { name: 'Jollof rice' }).getByLabel('High portion (g)').fill('250');
-    await scanner.getByRole('button', { name: 'Save meal estimate' }).click();
+    const unmatchedFood = scanner.getByRole('group', { name: 'Tea with milk' });
+    await unmatchedFood.locator('select').first().selectOption('manual');
+    await unmatchedFood.getByLabel('Food name').fill('Spiced tea with milk');
+    await unmatchedFood.getByRole('textbox', { name: 'Portion (optional)', exact: true }).fill('one mug');
+    await scanner.getByText('You can save this meal with total calories unknown.').waitFor();
+    await scanner.getByRole('button', { name: 'Save meal log' }).click();
     await scanner.getByText('Today’s breakfast log was replaced.').waitFor();
     await accountPage.getByRole('tab', { name: 'Profile' }).click();
     await accountPage.getByText('Saved to your account.', { exact: true }).waitFor();
@@ -249,7 +254,9 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     assert.equal(Object.keys(savedMeals).length, 1);
     assert.match(Object.keys(savedMeals)[0], /:breakfast$/);
     assert.match(Object.values(savedMeals)[0].name, /jollof rice/i);
-    assert.match(Object.values(savedMeals)[0].portion, /Photo estimate/);
+    assert.match(Object.values(savedMeals)[0].name, /Spiced tea with milk/);
+    assert.match(Object.values(savedMeals)[0].portion, /one mug.*Total calories unknown/);
+    assert.equal(Object.values(savedMeals)[0].kcal, undefined);
 
     await accountPage.getByRole('button', { name: 'Delete account and data' }).click();
     await accountPage.getByRole('heading', { name: 'Permanently delete your account?' }).waitFor();
@@ -310,6 +317,11 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     const recent = page.getByLabel('Log a recent meal again');
     await recent.selectOption({ label: 'Beans and dodo · one bowl' });
     await page.getByRole('button', { name: 'Log a different snack' }).click();
+    await page.getByLabel('Suggested snack', { exact: true }).selectOption('snack_banana');
+    await page.getByRole('button', { name: 'Save snack' }).click();
+    await page.getByText(/Logged: Banana.*suggested serving/).waitFor();
+    await page.getByRole('button', { name: 'Edit logged snack' }).click();
+    assert.equal(await page.getByLabel('Suggested snack', { exact: true }).inputValue(), 'snack_banana');
     await page.getByLabel('What did you eat?').selectOption('library');
     const foodPicker = page.getByLabel('Food', { exact: true });
     await foodPicker.waitFor();

@@ -3,7 +3,7 @@ import { FOODS, getFood, kcalForGrams, type MealSlot } from '@mealprep/core';
 import type { MealCheckIn } from './mealCheckIns.ts';
 
 const SLOTS: MealSlot[] = ['breakfast', 'lunch', 'snack', 'dinner'];
-type Item = { name: string; foodId: string; gramsLow: number; gramsHigh: number; optional?: boolean };
+type Item = { name: string; foodId: string; gramsLow: number; gramsHigh: number; optional?: boolean; manualName?: string; manualPortion?: string; manualKcal?: string };
 
 async function preparePhoto(file: File) {
   if (!file.type.startsWith('image/') || file.size > 20_000_000) throw new Error('Choose a photo smaller than 20 MB.');
@@ -82,8 +82,7 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
         throw new Error(data.error || 'Could not scan this photo.');
       }
       if (!data.items.length) {
-        setError('No clear food items were found. Try a closer photo or use manual logging below.');
-        return;
+        setError('No clear food items were found. You can add the meal manually below.');
       }
       setItems(data.items);
     } catch (failure) {
@@ -94,7 +93,12 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
   }
 
   const matched = items?.filter((item) => item.foodId) ?? [];
-  const unmatched = items?.filter((item) => !item.foodId && !item.optional) ?? [];
+  const manual = items?.filter((item) => item.manualName !== undefined) ?? [];
+  const unmatched = items?.filter((item) => !item.foodId && item.manualName === undefined && !item.optional) ?? [];
+  const invalidManual = manual.some((item) => !item.manualName?.trim() ||
+    (item.manualKcal && (!Number.isInteger(Number(item.manualKcal)) || Number(item.manualKcal) < 0 || Number(item.manualKcal) > 10000)));
+  const missingCalories = manual.some((item) => !item.manualKcal);
+  const itemCount = matched.length + manual.length;
   const invalid = matched.some(({ gramsLow, gramsHigh }) =>
     !Number.isInteger(gramsLow) || !Number.isInteger(gramsHigh) || gramsLow < 1 || gramsHigh < gramsLow || gramsHigh > 3000);
   const estimate = matched.reduce((total, item) => {
@@ -105,19 +109,30 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
     total.high += Math.max(kcalForGrams(light, item.gramsHigh), kcalForGrams(regular, item.gramsHigh));
     return total;
   }, { low: 0, high: 0 });
+  const manualCalories = manual.reduce((sum, item) => sum + Number(item.manualKcal || 0), 0);
+  estimate.low += manualCalories;
+  estimate.high += manualCalories;
   const mid = Math.round((estimate.low + estimate.high) / 2);
   const existing = hasMeal(slot);
-  const canSave = matched.length > 0 && !invalid && (!unmatched.length || excludeUnmatched) && (!existing || replace);
+  const reviewComplete = itemCount > 0 && !invalid && !invalidManual && (!unmatched.length || excludeUnmatched);
+  const canSave = reviewComplete && (!existing || replace);
 
   function saveResult(event: FormEvent) {
     event.preventDefault();
     if (!canSave) return;
     setError('');
-    const name = matched.map((item) => getFood(item.foodId).name).join(' + ');
+    const savedItems = (items ?? []).filter((item) => item.foodId || item.manualName !== undefined);
+    const name = savedItems.map((item) => item.manualName?.trim() ?? getFood(item.foodId).name).join(' + ');
+    const manualPortions = manual.flatMap((item) => item.manualPortion?.trim()
+      ? [`${item.manualName?.trim()}: ${item.manualPortion.trim()}`] : []);
+    const portions = [
+      ...manualPortions,
+      missingCalories ? 'Total calories unknown' : `Photo estimate: ${estimate.low}–${estimate.high} kcal`,
+    ];
     if (save(slot, {
       name,
-      portion: `Photo estimate: ${estimate.low}–${estimate.high} kcal`,
-      kcal: mid,
+      portion: portions.join(' · '),
+      ...(!missingCalories ? { kcal: mid } : {}),
     })) {
       setItems(undefined);
       setReplace(false);
@@ -149,8 +164,14 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
             <fieldset key={index}>
               <legend>{item.name}</legend>
               <label>Food
-                <select value={item.foodId} onChange={(event) => update(index, { foodId: event.target.value })}>
+                <select value={item.manualName !== undefined ? 'manual' : item.foodId} onChange={(event) => {
+                  const value = event.target.value;
+                  update(index, value === 'manual'
+                    ? { foodId: '', manualName: item.optional ? '' : item.name }
+                    : { foodId: value, manualName: undefined, manualPortion: undefined, manualKcal: undefined });
+                }}>
                   <option value="">Choose the closest food</option>
+                  <option value="manual">Enter this food manually</option>
                   {FOODS.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
                 </select>
               </label>
@@ -168,25 +189,33 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
                   </select>
                 </label>
               )}
-              <div className="grid">
+              {item.manualName !== undefined ? (
+                <>
+                  <label>Food name<input value={item.manualName} maxLength={100} onChange={(event) => update(index, { manualName: event.target.value })} /></label>
+                  <label>Portion (optional)<input value={item.manualPortion ?? ''} maxLength={60} placeholder="e.g. one bowl" onChange={(event) => update(index, { manualPortion: event.target.value })} /></label>
+                  <label>Calories for this portion (optional)<input type="number" min="0" max="10000" step="1" value={item.manualKcal ?? ''} onChange={(event) => update(index, { manualKcal: event.target.value })} /></label>
+                </>
+              ) : <div className="grid">
                 <label>Low portion (g)<input type="number" min="1" max="3000" value={item.gramsLow || ''} onChange={(event) => update(index, { gramsLow: Number(event.target.value) })} /></label>
                 <label>High portion (g)<input type="number" min="1" max="3000" value={item.gramsHigh || ''} onChange={(event) => update(index, { gramsHigh: Number(event.target.value) })} /></label>
-              </div>
+              </div>}
               <button type="button" className="secondary" onClick={() => { setItems(items.filter((_, i) => i !== index)); setExcludeUnmatched(false); }}>Remove {item.name}</button>
             </fieldset>
           ))}
           {items.length === 0 && <p>Add a food or scan a different photo.</p>}
           <button type="button" className="secondary" disabled={items.length >= 8} onClick={() => setItems([...items, { name: 'Additional food', foodId: '', gramsLow: 100, gramsHigh: 100, optional: true }])}>Add food</button>
-          {matched.length === 0 && <p className="hint">Choose at least one food to calculate and save an estimate.</p>}
+          {itemCount === 0 && <p className="hint">Choose a food from the library or enter it manually.</p>}
+          {invalidManual && <p className="hint">Enter a name for each manual food. If you know its calories, enter a whole number from 0 to 10,000.</p>}
           {invalid && <p className="hint">For each selected food, enter a portion between 1 and 3,000 g with the high amount at least as large as the low amount.</p>}
-          {items.some((item) => item.optional && !item.foodId) && <p className="hint">Blank additional foods are skipped.</p>}
+          {items.some((item) => item.optional && !item.foodId && item.manualName === undefined) && <p className="hint">Blank additional foods are skipped.</p>}
           {unmatched.length > 0 && (
             <label className="check">
               <input type="checkbox" checked={excludeUnmatched} onChange={(event) => setExcludeUnmatched(event.target.checked)} />
               <span>Leave out unmatched foods ({unmatched.map((item) => item.name).join(', ')}). Their calories will be excluded.</span>
             </label>
           )}
-          {matched.length > 0 && (!unmatched.length || excludeUnmatched) && !invalid && (
+          {reviewComplete && missingCalories && <p className="hint">You can save this meal with total calories unknown.</p>}
+          {reviewComplete && !missingCalories && (
             <p className="scan-estimate"><strong>About {mid} kcal</strong><br />Estimated range {estimate.low}–{estimate.high} kcal</p>
           )}
           <label>Save as
@@ -197,7 +226,7 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
           {existing && (
             <label className="check"><input type="checkbox" checked={replace} onChange={(event) => setReplace(event.target.checked)} /> Replace today’s {slot} log</label>
           )}
-          <button className="primary" type="submit" disabled={!canSave}>Save meal estimate</button>
+          <button className="primary" type="submit" disabled={!canSave}>{manual.length > 0 ? 'Save meal log' : 'Save meal estimate'}</button>
         </form>
       )}
       {error && <p className="error" role="alert">{error}</p>}

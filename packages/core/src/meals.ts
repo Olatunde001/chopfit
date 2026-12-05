@@ -183,6 +183,11 @@ function buildMeal(template: MealTemplate, slot: MealSlot, factor: number, level
   };
 }
 
+export function mealSuggestions(slot: MealSlot, level: OilLevel): PlannedMeal[] {
+  return TEMPLATES.filter((template) => template.slots.includes(slot))
+    .map((template) => buildMeal(template, slot, 1, level));
+}
+
 function bestScale(template: MealTemplate, slot: MealSlot, targetKcal: number, level: OilLevel, hasProteinSide = false): PlannedMeal {
   const hasScalable = template.components.some((x) => x.scalable);
   const available = hasProteinSide ? [...SMALL_MEAL_FACTORS, ...SCALE_FACTORS] : SCALE_FACTORS;

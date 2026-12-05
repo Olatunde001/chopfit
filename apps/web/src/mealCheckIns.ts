@@ -14,6 +14,7 @@ export interface MealCheckIn {
   name: string;
   portion?: string;
   kcal?: number;
+  suggestion?: { templateId: string; multiplier: string };
   libraryPortion?: { foodId: string; grams: number };
 }
 
