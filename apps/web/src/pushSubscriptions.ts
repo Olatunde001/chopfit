@@ -1,5 +1,6 @@
 export interface PushSubscription {
   id: string | null;
+  token: string | null;
   optedIn: boolean;
   optIn(): Promise<void>;
   optOut(): Promise<void>;
@@ -31,7 +32,7 @@ interface OneSignal {
     addEventListener(event: 'click', listener: (event: PushClick) => void): void;
     removeEventListener(event: 'click', listener: (event: PushClick) => void): void;
   };
-  User: { PushSubscription: PushSubscription };
+  User: { PushSubscription: PushSubscription; onesignalId: string | undefined };
 }
 
 declare global {

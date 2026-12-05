@@ -5,7 +5,7 @@ import { BrandMark, HeroArt } from './art.tsx';
 import { appStorage, currentDeviceData, readDeviceData, useAccountData } from './deviceData.ts';
 
 type Client = ReturnType<typeof createAuthClient>;
-type Session = { session: { token: string }; user: { id: string; email: string; name?: string; emailVerified?: boolean; pushPilot?: boolean } };
+type Session = { session: { token: string }; user: { id: string; email: string; name?: string; emailVerified?: boolean } };
 const GUEST_SESSION_KEY = 'chopfit.guest-session';
 
 function guestSelected(): boolean {
@@ -16,7 +16,7 @@ function guestSelected(): boolean {
   }
 }
 
-type Snapshot = { revision: number; data: Record<string, string>; pushPilot?: boolean };
+type Snapshot = { revision: number; data: Record<string, string> };
 
 async function accountRequest(snapshot?: Snapshot) {
   const response = await fetch('/api/account', {
@@ -92,7 +92,7 @@ export function AccountApp() {
         if (await save(auth, session.user.id) && state.dirty) await save(auth, session.user.id);
       }, 600);
     });
-    setUser({ ...session.user, pushPilot: snapshot.pushPilot === true });
+    setUser(session.user);
     window.scrollTo(0, 0);
     setOfferImport(snapshot.revision === 0 && Object.keys(readDeviceData(localStorage)).length > 0);
   }
@@ -424,7 +424,7 @@ export function AccountApp() {
       account={user ? account : undefined}
       signedIn={Boolean(user)}
       firstName={firstName}
-      pushPilot={user?.emailVerified === true && user.pushPilot === true}
+      pushReminders={user?.emailVerified === true}
       onSignIn={!user && client ? () => openAuth() : undefined}
     />
   );

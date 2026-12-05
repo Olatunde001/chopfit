@@ -1,169 +1,123 @@
 import { useEffect, useState } from 'react';
-import { loadOneSignal, needsHomeScreenForPush, type PushSubscription } from './pushSubscriptions.ts';
+import { loadOneSignal, needsHomeScreenForPush } from './pushSubscriptions.ts';
+
+type Schedule = { ready: boolean; enabled: boolean; subscriptionId: string | null };
+type PushSdk = Awaited<ReturnType<typeof loadOneSignal>>;
+
+async function reminderRequest(body?: object, signal?: AbortSignal): Promise<Schedule> {
+  const response = await fetch('/api/account?reminderPilot=1', {
+    method: body ? 'POST' : 'GET',
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+    signal,
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) throw new Error(result?.error ?? 'Could not update reminders. Try again.');
+  return result;
+}
 
 export function Reminders() {
-  const showInstallSteps = needsHomeScreenForPush();
-  const [subscription, setSubscription] = useState<PushSubscription>();
+  const needsHomeScreen = needsHomeScreenForPush();
+  const [sdk, setSdk] = useState<PushSdk>();
   const [subscriptionId, setSubscriptionId] = useState<string | null>(null);
+  const [schedule, setSchedule] = useState<Schedule>();
+  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [sending, setSending] = useState(false);
-  const [status, setStatus] = useState('');
-  const [schedule, setSchedule] = useState<{ ready: boolean; enabled: boolean }>();
-  const [savingSchedule, setSavingSchedule] = useState(false);
-  const [scheduleLoadFailed, setScheduleLoadFailed] = useState(false);
-  const [scheduleLoadAttempt, setScheduleLoadAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/account?reminderPilot=1', { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error();
-        setSchedule(await response.json());
-      }).catch(() => {
-        if (!controller.signal.aborted) setScheduleLoadFailed(true);
-      });
-    return () => controller.abort();
-  }, [scheduleLoadAttempt]);
-
-  async function saveSchedule(enabled: boolean) {
-    const response = await fetch('/api/account?reminderPilot=1', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: enabled ? 'enable' : 'disable', subscriptionId }),
+    reminderRequest(undefined, controller.signal).then(setSchedule).catch((failure) => {
+      if (!controller.signal.aborted) setError(failure.message);
     });
-    const result = await response.json().catch(() => null);
-    if (!response.ok || !result) throw new Error(result?.error ?? 'Could not update inactivity reminders.');
-    setSchedule(result);
-  }
-
-  async function toggleSchedule() {
-    if (!schedule || savingSchedule) return;
-    setSavingSchedule(true);
-    setError('');
-    try {
-      await saveSchedule(!schedule.enabled);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not update inactivity reminders.');
-    } finally {
-      setSavingSchedule(false);
-    }
-  }
+    return () => controller.abort();
+  }, [attempt]);
 
   useEffect(() => {
-    if (showInstallSteps) return;
+    if (needsHomeScreen) return;
     let active = true;
-    let unsubscribe: (() => void) | undefined;
-    loadOneSignal().then((sdk) => {
+    let cleanup: (() => void) | undefined;
+    loadOneSignal().then((client) => {
       if (!active) return;
-      if (!sdk.Notifications.isPushSupported()) {
-        setError('Push is unavailable here. On iPhone, open ChopFit from its Home Screen icon.');
+      if (!client.Notifications.isPushSupported()) {
+        setError('Push notifications are unavailable in this browser.');
         return;
       }
-      const push = sdk.User.PushSubscription;
-      const update = () => setSubscriptionId(push.optedIn ? push.id : null);
+      const push = client.User.PushSubscription;
+      const update = () => setSubscriptionId(push.optedIn && push.token ? push.id : null);
       push.addEventListener('change', update);
-      unsubscribe = () => push.removeEventListener('change', update);
-      setSubscription(push);
+      cleanup = () => push.removeEventListener('change', update);
+      setSdk(client);
       update();
     }).catch(() => {
-      if (active) setError('Could not load push notifications. Refresh ChopFit to try again.');
+      if (active) setError('Could not load notifications. Reopen ChopFit to try again.');
     });
     return () => {
       active = false;
-      unsubscribe?.();
+      cleanup?.();
     };
-  }, [showInstallSteps]);
+  }, [needsHomeScreen]);
 
-  async function togglePush() {
-    if (!subscription || busy) return;
+  useEffect(() => {
+    if (!schedule?.ready || !schedule.enabled || !sdk || !subscriptionId || schedule.subscriptionId === subscriptionId || busy) return;
+    const controller = new AbortController();
+    reminderRequest({
+      action: 'attach',
+      subscriptionId,
+      token: sdk.User.PushSubscription.token,
+      onesignalId: sdk.User.onesignalId,
+    }, controller.signal).then(setSchedule).catch((failure) => {
+      if (!controller.signal.aborted) setError(failure.message);
+    });
+    return () => controller.abort();
+  }, [schedule, sdk, subscriptionId, busy]);
+
+  async function changeReminders() {
+    if (!schedule || busy) return;
     setBusy(true);
     setError('');
     try {
-      if (subscription.optedIn) {
-        if (schedule?.enabled) await saveSchedule(false);
-        await subscription.optOut();
-      } else {
-        await subscription.optIn();
+      if (schedule.enabled && schedule.subscriptionId) {
+        setSchedule(await reminderRequest({ action: 'disable' }));
+      } else if (sdk) {
+        const push = sdk.User.PushSubscription;
+        if (!push.optedIn) await push.optIn();
         if (window.Notification?.permission === 'denied') {
-          setError('Notifications are blocked. Allow them in your device or browser settings and try again.');
-        } else if (window.Notification?.permission === 'default') {
-          setError('Allow notifications when prompted to finish setting up this device.');
+          throw new Error('Allow ChopFit notifications in your device settings, then try again.');
         }
+        if (!push.optedIn || !push.id || !push.token || !sdk.User.onesignalId) {
+          throw new Error('Allow notifications when prompted. If you already allowed them, try again in a moment.');
+        }
+        setSchedule(await reminderRequest({
+          action: 'enable', subscriptionId: push.id, token: push.token, onesignalId: sdk.User.onesignalId,
+        }));
       }
-      setSubscriptionId(subscription.optedIn ? subscription.id : null);
-    } catch {
-      setError('Could not change push notifications. Try again.');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not update reminders.');
     } finally {
       setBusy(false);
     }
   }
 
-  async function sendTest() {
-    if (!subscriptionId || sending) return;
-    setSending(true);
-    setError('');
-    setStatus('');
-    try {
-      const response = await fetch('/api/account?pushTest=1', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subscriptionId }),
-      });
-      const result = await response.json().catch(() => null);
-      if (!response.ok || !result?.accepted) throw new Error(result?.error ?? 'Could not send the test push.');
-      setStatus('OneSignal accepted the test. Put ChopFit in the background and check your iPhone.');
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not send the test push.');
-    } finally {
-      setSending(false);
-    }
-  }
-
   return (
     <section className="card">
-      <h2>Push reminder test</h2>
-      <p className="hint">Enable notifications on this device to receive a test reminder. </p>
-      {showInstallSteps ? (
-        <>
-          <p>On iPhone and iPad, open ChopFit from your Home Screen to enable push notifications.</p>
-          <ol>
-            <li>In Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</li>
-            <li>Open the new <strong>ChopFit</strong> icon and sign in.</li>
-            <li>Return to <strong>Profile</strong> and tap <strong>Enable test notifications</strong>.</li>
-          </ol>
-        </>
-      ) : <button className="secondary" type="button" onClick={togglePush} disabled={!subscription || busy || savingSchedule}>
-        {busy ? 'Updating notifications…' : subscriptionId ? 'Disable test notifications'
-          : subscription ? 'Enable test notifications' : error ? 'Notifications unavailable' : 'Loading notifications…'}
-      </button>}
-      {subscriptionId && (
-        <>
-          <p>Test subscription ID <code>{subscriptionId}</code></p>
-          <button className="primary" type="button" onClick={sendTest} disabled={sending || busy}>
-            {sending ? 'Sending test…' : 'Send me a test push'}
-          </button>
-        </>
-      )}
-      <h3>Inactivity reminder pilot</h3>
+      <h2>Inactivity reminders</h2>
       <p className="hint">Get a reminder after 2, 5, 7, 14, and 28 days away. Opening ChopFit resets the schedule.</p>
-      {schedule?.ready ? (
-        <button className="secondary" type="button" onClick={toggleSchedule}
-          disabled={busy || savingSchedule || (!schedule.enabled && !subscriptionId)}>
-          {schedule.enabled ? 'Pause inactivity reminders' : 'Start inactivity reminders'}
+      {needsHomeScreen && <p>On iPhone and iPad, use Safari’s <strong>Add to Home Screen</strong>, then open ChopFit from its icon to allow notifications.</p>}
+      {!schedule && !error && <p role="status">Loading reminders…</p>}
+      {!schedule && error && <button className="secondary" type="button" onClick={() => {
+        setError('');
+        setAttempt((value) => value + 1);
+      }}>Retry loading reminders</button>}
+      {schedule && !schedule.ready && <p className="hint">Inactivity reminders are temporarily unavailable.</p>}
+      {schedule?.ready && (
+        <button className="secondary" type="button" onClick={changeReminders}
+          disabled={busy || (!schedule.subscriptionId && !sdk)}>
+          {busy ? 'Updating reminders…' : schedule.enabled && schedule.subscriptionId
+            ? 'Pause inactivity reminders' : schedule.enabled ? 'Allow notifications' : 'Resume inactivity reminders'}
         </button>
-      ) : schedule ? <p className="hint">The daily job is awaiting configuration.</p>
-        : scheduleLoadFailed ? (
-          <>
-            <p className="error" role="alert">Could not load the inactivity reminder setting.</p>
-            <button className="secondary" type="button" onClick={() => {
-              setScheduleLoadFailed(false);
-              setScheduleLoadAttempt((attempt) => attempt + 1);
-            }}>Retry loading reminders</button>
-          </>
-        ) : <p role="status">Loading inactivity reminders…</p>}
-      {status && <p role="status">{status}</p>}
-      {error && <p role="alert" className="error">{error}</p>}
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
     </section>
   );
 }

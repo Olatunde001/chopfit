@@ -2,7 +2,6 @@ import { neon } from '@neondatabase/serverless';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
 import { reminderPreference } from '../server/reminder-pilot.mjs';
-import { pushPilotEmail, sendPilotPush } from '../server/push-test.mjs';
 import { authUrl, firstPartyCookie, neonCookies, providerHeaders, requestOrigin } from '../server/neon-auth.mjs';
 const databaseUrl = process.env.DATABASE_URL;
 const keys = authUrl && createRemoteJWKSet(new URL(process.env.NEON_AUTH_JWKS_URL || `${authUrl}/.well-known/jwks.json`));
@@ -30,9 +29,8 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (!authUrl || !databaseUrl) return res.status(503).json({ error: 'Accounts are unavailable.' });
   if (req.method === 'GET' && req.query?.config === '1') return res.status(200).json({ authUrl: '/api/auth' });
-  const pushTest = req.method === 'POST' && req.query?.pushTest === '1';
   const reminderPilot = ['GET', 'POST'].includes(req.method) && req.query?.reminderPilot === '1';
-  if (req.method !== 'GET' && req.method !== 'PUT' && req.method !== 'DELETE' && !pushTest && !reminderPilot) return res.status(405).end();
+  if (req.method !== 'GET' && req.method !== 'PUT' && req.method !== 'DELETE' && !reminderPilot) return res.status(405).end();
 
   if (req.method !== 'GET' && req.headers.origin !== requestOrigin(req)) return res.status(403).end();
   let accountId;
@@ -62,14 +60,12 @@ export default async function handler(req, res) {
     const sql = neon(databaseUrl);
     const [user] = await sql`SELECT id, email FROM neon_auth."user" WHERE id = ${accountId}`;
     if (!user) return res.status(401).end();
-    if (pushTest || reminderPilot) {
-      if (user.email?.toLowerCase() !== pushPilotEmail) return res.status(403).end();
+    if (reminderPilot) {
       const [identity] = await sql`
         SELECT COALESCE(to_jsonb(account)->>'emailVerified', to_jsonb(account)->>'email_verified') AS verified
         FROM neon_auth."user" AS account WHERE id = ${accountId}
       `;
-      if (identity?.verified !== 'true') return res.status(403).json({ error: 'Verify your email before sending a test.' });
-      if (pushTest) return await sendPilotPush(req, res);
+      if (identity?.verified !== 'true') return res.status(403).json({ error: 'Verify your email to use inactivity reminders.' });
       await database();
       return await reminderPreference(sql, accountId, req, res);
     }
@@ -130,7 +126,6 @@ export default async function handler(req, res) {
       const [record] = await sql`SELECT data, revision FROM chopfit.account_data WHERE account_id = ${accountId}`;
       return res.status(200).json({
         ...(record ?? { data: {}, revision: 0 }),
-        pushPilot: user.email?.toLowerCase() === pushPilotEmail,
       });
     }
 

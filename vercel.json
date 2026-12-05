@@ -26,7 +26,7 @@
   ],
   "crons": [{ "path": "/api/reminders-cron", "schedule": "0 18 * * *" }],
   "functions": {
-    "api/reminders-cron.mjs": { "maxDuration": 30 },
+    "api/reminders-cron.mjs": { "maxDuration": 60 },
     "api/meal-scan.mjs": {
       "maxDuration": 45
     }

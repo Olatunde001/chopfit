@@ -108,12 +108,12 @@ const STATUS_LABEL = {
   obese: 'Obese',
 } as const;
 
-export function App({ account, signedIn = false, firstName, onSignIn, pushPilot = false }: {
+export function App({ account, signedIn = false, firstName, onSignIn, pushReminders = false }: {
   account?: ReactNode;
   signedIn?: boolean;
   firstName?: string;
   onSignIn?: () => void;
-  pushPilot?: boolean;
+  pushReminders?: boolean;
 }) {
   const [repo] = useState(() => new LocalWeightRepository());
   const [form, setForm] = useState<FormState>(loadForm);
@@ -139,7 +139,7 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushPilot 
   }, [tab]);
 
   useEffect(() => {
-    if (!pushPilot || needsHomeScreenForPush()) return;
+    if (!pushReminders || needsHomeScreenForPush()) return;
     let active = true;
     let cleanup: (() => void) | undefined;
     loadOneSignal().then(({ Notifications }) => {
@@ -157,10 +157,10 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushPilot 
       active = false;
       cleanup?.();
     };
-  }, [pushPilot, goTo]);
+  }, [pushReminders, goTo]);
 
   useEffect(() => {
-    if (!pushPilot) return;
+    if (!pushReminders) return;
     const recordActivity = () => {
       if (document.visibilityState !== 'visible') return;
       void fetch('/api/account?reminderPilot=1', {
@@ -172,12 +172,12 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushPilot 
     };
     recordActivity();
     document.addEventListener('visibilitychange', recordActivity);
-    const heartbeat = window.setInterval(recordActivity, 60_000);
+    const heartbeat = window.setInterval(recordActivity, 300_000);
     return () => {
       document.removeEventListener('visibilitychange', recordActivity);
       window.clearInterval(heartbeat);
     };
-  }, [pushPilot]);
+  }, [pushReminders]);
 
   // The details the current plan was generated from; set on first load if valid, and on each successful submit.
   const [saved, setSaved] = useState<FormState | null>(() => {
@@ -432,7 +432,7 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushPilot 
             </div>
             <button type="button" className="secondary" onClick={editProfile}>{saved ? 'Edit profile' : 'Set up my plan'}</button>
           </section>
-          {pushPilot && <Reminders />}
+          {pushReminders && <Reminders />}
           {saved && savedAnalysis?.eligible && (
             <>
               <section className="card profile-target">

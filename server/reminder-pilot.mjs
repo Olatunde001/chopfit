@@ -1,4 +1,4 @@
-import { pilotSubscription, pushPilotEmail, sendOneSignalPush, pushRequestId } from './push-test.mjs';
+import { sendReminder, verifyPushSubscription } from './push.mjs';
 
 const DAY = 86_400_000;
 const messages = {
@@ -38,60 +38,98 @@ function ensureTable(sql) {
           )', auth_id_type
         );
       END IF;
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_attribute WHERE attrelid = 'chopfit.reminder_pilot'::regclass AND attname = 'enabled'
+      ) THEN
+        ALTER TABLE chopfit.reminder_pilot ALTER COLUMN subscription_id DROP NOT NULL;
+        ALTER TABLE chopfit.reminder_pilot ADD COLUMN enabled boolean NOT NULL DEFAULT true;
+      END IF;
+      ALTER TABLE chopfit.reminder_pilot ADD COLUMN IF NOT EXISTS last_attempt_at timestamptz;
+      CREATE UNIQUE INDEX IF NOT EXISTS reminder_subscription_unique ON chopfit.reminder_pilot (subscription_id);
     END $$`.catch((error) => { schemaReady = undefined; throw error; });
   return schemaReady;
 }
 
 export async function reminderPreference(sql, accountId, req, res) {
   const action = req.method === 'GET' ? 'status' : req.body?.action;
-  if (!['status', 'enable', 'disable', 'activity'].includes(action)) return res.status(400).end();
+  if (!['status', 'attach', 'enable', 'disable', 'activity'].includes(action)) return res.status(400).end();
   const ready = pilotReady();
-  if (!ready && (action === 'activity' || action === 'status')) return res.status(200).json({ ready, enabled: false });
-  if (action === 'enable' && !ready) return res.status(503).json({ error: 'The daily reminder job still needs to be configured.' });
-  if (action === 'enable' && req.body?.subscriptionId !== pilotSubscription) {
-    return res.status(400).json({ error: 'Enable the schedule from the approved iPhone subscription.' });
-  }
   await ensureTable(sql);
   if (action === 'activity') {
     await sql`UPDATE chopfit.reminder_pilot SET last_opened_at = now(), last_sent_day = 0
-      WHERE account_id = ${accountId} AND last_opened_at < now() - interval '1 minute'`;
+      WHERE account_id = ${accountId} AND enabled AND last_opened_at < now() - interval '1 minute'`;
     return res.status(204).end();
   }
   if (action === 'disable') {
-    await sql`DELETE FROM chopfit.reminder_pilot WHERE account_id = ${accountId}`;
-    return res.status(200).json({ ready, enabled: false });
+    await sql`INSERT INTO chopfit.reminder_pilot (account_id, enabled) VALUES (${accountId}, false)
+      ON CONFLICT (account_id) DO UPDATE SET enabled = false, subscription_id = NULL`;
+    return res.status(200).json({ ready, enabled: false, subscriptionId: null });
   }
-  if (action === 'enable') {
-    await sql`INSERT INTO chopfit.reminder_pilot (account_id, subscription_id)
-      VALUES (${accountId}, ${pilotSubscription})
-      ON CONFLICT (account_id) DO UPDATE SET subscription_id = EXCLUDED.subscription_id, last_opened_at = now(), last_sent_day = 0`;
-    return res.status(200).json({ ready, enabled: true });
+  const [current] = await sql`SELECT enabled, subscription_id FROM chopfit.reminder_pilot WHERE account_id = ${accountId}`;
+  if (action === 'status' || (action === 'attach' && current?.enabled === false)) {
+    return res.status(200).json({ ready, enabled: current?.enabled ?? true, subscriptionId: current?.subscription_id ?? null });
   }
-  const [row] = await sql`SELECT subscription_id FROM chopfit.reminder_pilot WHERE account_id = ${accountId}`;
-  return res.status(200).json({ ready, enabled: row?.subscription_id === pilotSubscription });
+  if (!ready) return res.status(503).json({ error: 'The daily reminder job is unavailable.' });
+  if (current?.enabled && current.subscription_id === req.body?.subscriptionId) {
+    return res.status(200).json({ ready, enabled: true, subscriptionId: current.subscription_id });
+  }
+  if (!await verifyPushSubscription(req.body)) {
+    return res.status(409).json({ error: 'The device subscription is still syncing. Try again in a moment.' });
+  }
+  try {
+    const [saved] = await sql`INSERT INTO chopfit.reminder_pilot (account_id, subscription_id)
+      VALUES (${accountId}, ${req.body.subscriptionId})
+      ON CONFLICT (account_id) DO UPDATE SET enabled = true, subscription_id = EXCLUDED.subscription_id,
+        last_opened_at = now(), last_sent_day = 0, last_attempt_at = NULL
+      WHERE chopfit.reminder_pilot.enabled OR ${action === 'enable'}
+      RETURNING enabled, subscription_id`;
+    return res.status(200).json({ ready, enabled: saved?.enabled ?? false, subscriptionId: saved?.subscription_id ?? null });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'This device subscription is already linked to another account.' });
+    throw error;
+  }
 }
 
 export async function runReminderPilot(sql, now = Date.now()) {
   await ensureTable(sql);
-  const [row] = await sql`
-    SELECT pilot.account_id, pilot.last_opened_at::text AS last_opened, pilot.last_sent_day
+  const rows = await sql`
+    SELECT pilot.account_id, pilot.subscription_id, pilot.last_opened_at::text AS last_opened, pilot.last_sent_day
     FROM chopfit.reminder_pilot AS pilot
     JOIN neon_auth."user" AS account ON account.id = pilot.account_id
-    WHERE lower(account.email) = ${pushPilotEmail} AND pilot.subscription_id = ${pilotSubscription}
+    WHERE pilot.enabled AND pilot.subscription_id IS NOT NULL AND pilot.last_sent_day < 28
+      AND pilot.last_opened_at <= ${new Date(now).toISOString()}::timestamptz -
+        make_interval(days => CASE pilot.last_sent_day WHEN 0 THEN 2 WHEN 2 THEN 5 WHEN 5 THEN 7 WHEN 7 THEN 14 ELSE 28 END)
       AND COALESCE(to_jsonb(account)->>'emailVerified', to_jsonb(account)->>'email_verified') = 'true'
+    ORDER BY pilot.last_attempt_at NULLS FIRST, pilot.last_opened_at
+    LIMIT 50
   `;
-  if (!row) return { sent: false };
-  const day = dueMilestone(row.last_opened, row.last_sent_day, now);
-  if (!day) return { sent: false };
-
-  await sendOneSignalPush({
-    title: 'ChopFit reminder',
-    message: messages[day],
-    destination: destinations[day],
-    idempotencyKey: pushRequestId(`chopfit-reminder:${pilotSubscription}:${row.last_opened}:${day}`),
-  });
-  await sql`UPDATE chopfit.reminder_pilot SET last_sent_day = ${day}
-    WHERE account_id = ${row.account_id} AND last_opened_at = ${row.last_opened}::timestamptz
-      AND last_sent_day < ${day}`;
-  return { sent: true, day };
+  let sent = 0;
+  let failed = 0;
+  for (let offset = 0; offset < rows.length; offset += 10) {
+    await Promise.all(rows.slice(offset, offset + 10).map(async (row) => {
+      const day = dueMilestone(row.last_opened, row.last_sent_day, now);
+      if (!day) return;
+      try {
+        const [claimed] = await sql`UPDATE chopfit.reminder_pilot SET last_attempt_at = now()
+          WHERE account_id = ${row.account_id} AND enabled AND subscription_id = ${row.subscription_id}
+            AND last_opened_at = ${row.last_opened}::timestamptz AND last_sent_day < ${day}
+            AND (last_attempt_at IS NULL OR last_attempt_at < now() - interval '5 minutes')
+          RETURNING account_id`;
+        if (!claimed) return;
+        const accepted = await sendReminder({
+          subscriptionId: row.subscription_id,
+          message: messages[day],
+          destination: destinations[day],
+          key: `chopfit-reminder:${row.subscription_id}:${row.last_opened}:${day}`,
+        });
+        await sql`UPDATE chopfit.reminder_pilot SET last_sent_day = ${day}
+          WHERE account_id = ${row.account_id} AND last_opened_at = ${row.last_opened}::timestamptz
+            AND subscription_id = ${row.subscription_id} AND last_sent_day < ${day}`;
+        if (accepted) sent += 1;
+      } catch {
+        failed += 1;
+      }
+    }));
+  }
+  return { sent, failed };
 }

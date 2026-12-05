@@ -29,6 +29,7 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     });
     const accountPage = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
     const origin = `http://127.0.0.1:${server.address().port}`;
+    await accountPage.context().grantPermissions(['notifications'], { origin });
     accountPage.setDefaultTimeout(5000);
     let signedIn = false;
     let verified = false;
@@ -79,28 +80,29 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
         snapshot = { revision: snapshot.revision + 1, data: next.data };
         return route.fulfill({ json: { revision: snapshot.revision } });
       }
-      return route.fulfill({ json: { ...snapshot, pushPilot: true } });
+      return route.fulfill({ json: snapshot });
     });
-    let remindersEnabled = false;
+    let reminderState = { ready: true, enabled: true, subscriptionId: null };
     await accountPage.route('**/api/account?reminderPilot=1', (route) => {
       if (route.request().method() === 'POST') {
-        const { action, subscriptionId } = route.request().postDataJSON();
-        if (action === 'activity') return route.fulfill({ status: 204 });
-        if (action === 'enable') assert.equal(subscriptionId, 'test-subscription');
-        remindersEnabled = action === 'enable';
+        const payload = route.request().postDataJSON();
+        if (payload.action === 'activity') return route.fulfill({ status: 204 });
+        if (payload.action === 'enable') {
+          assert.equal(payload.subscriptionId, 'test-subscription');
+          assert.equal(payload.token, 'test-token');
+          assert.equal(payload.onesignalId, 'test-user');
+          reminderState = { ...reminderState, enabled: true, subscriptionId: payload.subscriptionId };
+        }
+        if (payload.action === 'disable') reminderState = { ...reminderState, enabled: false, subscriptionId: null };
       }
-      return route.fulfill({ json: { ready: true, enabled: remindersEnabled } });
-    });
-    await accountPage.route('**/api/account?pushTest=1', (route) => {
-      assert.equal(route.request().method(), 'POST');
-      assert.deepEqual(route.request().postDataJSON(), { subscriptionId: 'test-subscription' });
-      return route.fulfill({ json: { accepted: true } });
+      return route.fulfill({ json: reminderState });
     });
     await accountPage.route('https://cdn.onesignal.com/**', (route) => route.fulfill({
       contentType: 'text/javascript',
       body: `
         const push = {
           id: 'test-subscription',
+          token: 'test-token',
           optedIn: false,
           async optIn() { this.optedIn = true; },
           async optOut() { this.optedIn = false; },
@@ -123,7 +125,7 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
               if (event === 'click' && window.mockPushClick === listener) delete window.mockPushClick;
             },
           },
-          User: { PushSubscription: push },
+          User: { PushSubscription: push, onesignalId: 'test-user' },
         });
       `,
     }));
@@ -205,27 +207,22 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await accountPage.getByLabel('Verification code').fill('123456');
     await accountPage.getByRole('button', { name: 'Verify email', exact: true }).click();
     await accountPage.getByRole('status').filter({ hasText: 'Email verified. You can now scan a meal.' }).waitFor();
-    await accountPage.getByRole('button', { name: 'Enable test notifications' }).click();
-    await accountPage.getByText('test-subscription', { exact: true }).waitFor();
-    await accountPage.getByRole('button', { name: 'Start inactivity reminders' }).click();
-    await accountPage.getByRole('button', { name: 'Pause inactivity reminders' }).waitFor();
+    await accountPage.getByRole('button', { name: 'Allow notifications' }).click();
     await accountPage.getByRole('button', { name: 'Pause inactivity reminders' }).click();
-    await accountPage.getByRole('button', { name: 'Start inactivity reminders' }).waitFor();
-    await accountPage.getByRole('button', { name: 'Send me a test push' }).click();
-    await accountPage.getByText(/OneSignal accepted the test/).waitFor();
-    await accountPage.waitForFunction(() => typeof window.mockPushClick === 'function');
+    await accountPage.getByRole('button', { name: 'Resume inactivity reminders' }).waitFor();
     await accountPage.evaluate(() => window.mockPushClick({ notification: { additionalData: { chopfitDestination: 'workouts' } } }));
     await accountPage.locator('#tab-workouts[aria-selected="true"]').waitFor();
     await accountPage.getByRole('tab', { name: 'Profile' }).click();
-    await accountPage.getByRole('button', { name: 'Disable test notifications' }).click();
-    await accountPage.getByRole('button', { name: 'Enable test notifications' }).waitFor();
+    await accountPage.getByRole('button', { name: 'Resume inactivity reminders' }).waitFor();
+    assert.equal(reminderState.enabled, false);
+    assert.equal(await accountPage.getByRole('button', { name: 'Send me a test push' }).count(), 0);
     await accountPage.evaluate(() => {
       Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Mozilla/5.0 (iPhone)' });
     });
     await accountPage.getByRole('tab', { name: 'Meals' }).click();
     await accountPage.getByRole('tab', { name: 'Profile' }).click();
     await accountPage.getByText('Add to Home Screen', { exact: true }).waitFor();
-    assert.equal(await accountPage.getByRole('button', { name: 'Enable test notifications' }).count(), 0);
+    assert.equal(await accountPage.getByRole('button', { name: 'Allow notifications' }).count(), 0);
     await accountPage.evaluate(() => { delete navigator.userAgent; });
     await accountPage.getByRole('tab', { name: 'Meals' }).click();
     await scanner.getByText('Scan a meal', { exact: true }).click();
