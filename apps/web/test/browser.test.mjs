@@ -134,17 +134,28 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
       `,
     }));
     let scanRequests = 0;
+    const scanModes = [];
     let scanVerified = false;
     await accountPage.route('**/api/meal-scan', (route) => {
-      if (route.request().method() === 'GET') return route.fulfill({ json: { enabled: true } });
+      if (route.request().method() === 'GET') return route.fulfill({ json: { enabled: true, accurateEnabled: true } });
       scanRequests += 1;
       if (!scanVerified) return route.fulfill({ status: 403, json: {
         code: 'EMAIL_VERIFICATION_REQUIRED', error: 'Verify your account email before scanning.',
       } });
       const payload = route.request().postDataJSON();
       assert.match(payload.image, /^data:image\/jpeg;base64,\/9j\//);
-      assert.ok(payload.foods.some((food) => food.id === 'jollof_rice'));
-      return route.fulfill({ json: { items: [{ name: 'Jollof rice', foodId: 'jollof_rice', gramsLow: 100, gramsHigh: 200 }, { name: 'Tea with milk', foodId: '', gramsLow: 100, gramsHigh: 150 }] } });
+      scanModes.push(payload.mode);
+      return route.fulfill({ json: {
+        meal_name: 'Jollof rice and tea', confidence: 'low', oil_assumption: 'regular',
+        hidden_oil_warning: 'The rice may contain cooking oil.',
+        items: [
+          { name: 'Jollof rice', portion_label: '2 cooking spoons', estimated_grams: 160,
+            calories: 250, protein_g: 5, carbs_g: 42, fat_g: 7, oil_level: 'regular' },
+          { name: 'Tea with milk', portion_label: '1 mug', estimated_grams: 120,
+            calories: 60, protein_g: 2, carbs_g: 6, fat_g: 3, oil_level: 'none' },
+        ],
+        total_calories: 310, macros: { protein_g: 7, carbs_g: 48, fat_g: 10 },
+      } });
     });
     await accountPage.goto(origin);
     await accountPage.getByRole('status').filter({ hasText: 'Getting things ready…' }).waitFor();
@@ -234,25 +245,27 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await scanner.getByRole('button', { name: 'Analyse photo' }).click();
     await accountPage.getByRole('button', { name: 'Log planned breakfast' }).click();
     await scanner.getByLabel('Save as').selectOption('breakfast');
-    await scanner.getByRole('button', { name: 'Add food' }).click();
-    const saveEstimate = scanner.getByRole('button', { name: 'Save meal estimate' });
+    await scanner.getByText('The rice may contain cooking oil.').waitFor();
+    await scanner.getByText('Estimated total: 310 kcal').waitFor();
+    await scanner.getByRole('combobox', { name: /^Scan mode/ }).selectOption('accurate');
+    await scanner.getByRole('button', { name: 'Analyse photo' }).click();
     await scanner.getByRole('checkbox', { name: 'Replace today’s breakfast log' }).check();
-    assert.equal(await saveEstimate.isDisabled(), true);
-    await scanner.getByRole('checkbox', { name: /Leave out unmatched foods.*Tea with milk/ }).check();
-    await scanner.getByText(/About \d+ kcal/).waitFor();
-    await scanner.getByText('Blank additional foods are skipped.').waitFor();
-    assert.equal(await saveEstimate.isEnabled(), true);
-    await scanner.getByRole('group', { name: 'Jollof rice' }).getByLabel('High portion (g)').fill('250');
+    const rice = scanner.getByRole('group', { name: 'Jollof rice' });
+    await rice.getByLabel('Portion (g)').fill('320');
+    await rice.getByRole('combobox', { name: /^Cooking oil/ }).selectOption('heavy');
+    await scanner.getByText('Estimated total: 646 kcal').waitFor();
     const unmatchedFood = scanner.getByRole('group', { name: 'Tea with milk' });
-    await unmatchedFood.locator('select').first().selectOption('manual');
-    await unmatchedFood.getByLabel('Food name').fill('Spiced tea with milk');
-    await unmatchedFood.getByRole('textbox', { name: 'Portion (optional)', exact: true }).fill('one mug');
-    await scanner.getByText('You can save this meal with total calories unknown.').waitFor();
+    await unmatchedFood.getByRole('button', { name: 'Enter this food manually' }).click();
+    const customFood = scanner.getByRole('group', { name: 'Manual food' });
+    await customFood.getByLabel('Food name').fill('Spiced tea with milk');
+    await customFood.getByRole('textbox', { name: 'Portion (optional)', exact: true }).fill('one mug');
+    await scanner.getByText(/Total calories unknown.*586 kcal/).waitFor();
     await scanner.getByRole('button', { name: 'Save meal log' }).click();
     await scanner.getByText('Today’s breakfast log was replaced.').waitFor();
     await accountPage.getByRole('tab', { name: 'Profile' }).click();
     await accountPage.getByText('Saved to your account.', { exact: true }).waitFor();
-    assert.equal(scanRequests, 2);
+    assert.equal(scanRequests, 3);
+    assert.deepEqual(scanModes, ['fast', 'accurate']);
     const savedMeals = JSON.parse(snapshot.data['fitplan.meal.checkins.v1']);
     assert.equal(Object.keys(savedMeals).length, 1);
     assert.match(Object.keys(savedMeals)[0], /:breakfast$/);
