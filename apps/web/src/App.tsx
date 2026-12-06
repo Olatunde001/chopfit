@@ -478,10 +478,12 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
       </main>
 
 
-      <p className="disclaimer">
-        ChopFit provides general wellness information and is not medical advice. Consult a healthcare professional
-        before starting a new diet or exercise programme.
-      </p>
+      {tab === 'profile' && (
+        <p className="disclaimer">
+          ChopFit provides general wellness information and is not medical advice. Consult a healthcare professional
+          before starting a new diet or exercise programme.
+        </p>
+      )}
 
       <nav className="nav" aria-label="Sections">
         <div className="nav-inner" role="tablist" style={{ '--i': TABS.indexOf(tab) } as unknown as CSSProperties}>
