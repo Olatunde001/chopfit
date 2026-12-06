@@ -63,6 +63,7 @@ export interface EligibleResult {
   /** kg to lose (positive) or gain (negative) to enter the healthy range; 0 if already within it. */
   kgToHealthyRange: number;
   bmrKcal: number;
+  activityMultiplier: number;
   maintenanceKcal: number;
   plan: Plan;
   warnings: Warning[];
@@ -73,4 +74,6 @@ export type AnalysisResult = IneligibleResult | EligibleResult;
 export interface AnalyseOptions {
   /** The user's own target weight in kg. Optional; defaults to the nearest healthy-range boundary. */
   targetWeightKg?: number;
+  /** Requested loss rate. Omit for the automatic pace. */
+  weeklyLossKg?: number;
 }

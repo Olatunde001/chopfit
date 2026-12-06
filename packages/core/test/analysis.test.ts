@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   analyse,
   calculateBmi,
+  calculateBmr,
+  calculateMaintenanceKcal,
   healthyWeightRange,
   ValidationError,
   type EligibleResult,
@@ -89,12 +91,45 @@ test('no deficit is set when maintenance is already at or below the floor', () =
     45,
   );
   assert.equal(r.plan.weeklyRateKg, 0);
-  assert.equal(r.plan.dailyCalorieAdjustment, 0);
+  assert.equal(r.plan.dailyCalorieAdjustment, 1200 - r.maintenanceKcal);
+  assert.equal(r.plan.estimatedWeeks, 0);
   assert.ok(r.warnings.some((w) => w.code === 'calorie_floor_prevents_progress'));
+});
+
+test('Mifflin-St Jeor and the activity multiplier produce the displayed energy values', () => {
+  assert.equal(calculateBmr(base), 1843);
+  assert.equal(calculateBmr({ ...base, sex: 'female' }), 1677);
+  const result = eligible(base);
+  assert.equal(result.activityMultiplier, 1.55);
+  assert.equal(result.maintenanceKcal, Math.round(result.bmrKcal * result.activityMultiplier));
+  assert.equal(calculateMaintenanceKcal(base), result.maintenanceKcal);
+});
+
+test('requested loss, applied deficit and estimated weeks use the same conversion', () => {
+  for (const [weeklyLossKg, deficit] of [[0.5, 550], [1, 1100]]) {
+    const result = analyse(base, { targetWeightKg: 75, weeklyLossKg });
+    assert.equal(result.eligible, true);
+    if (!result.eligible) continue;
+    assert.equal(result.plan.dailyCalorieAdjustment, -deficit);
+    assert.equal(result.plan.dailyCalorieTarget, result.maintenanceKcal - deficit);
+    assert.equal(result.plan.weeklyRateKg, weeklyLossKg);
+    assert.equal(result.plan.estimatedWeeks, Math.ceil(15 / weeklyLossKg));
+  }
+});
+
+test('an applied floor keeps the post-limit pace and time aligned', () => {
+  const result = analyse({ ...base, weightKg: 80, activityLevel: 'sedentary' }, { targetWeightKg: 70, weeklyLossKg: 1 });
+  assert.equal(result.eligible, true);
+  if (!result.eligible) return;
+  const deficit = result.maintenanceKcal - 1500;
+  assert.equal(result.plan.dailyCalorieTarget, 1500);
+  assert.equal(result.plan.weeklyRateKg, deficit / 1100);
+  assert.equal(result.plan.estimatedWeeks, Math.ceil(10 / result.plan.weeklyRateKg));
 });
 
 test('invalid inputs throw ValidationError', () => {
   assert.throws(() => analyse({ ...base, heightCm: 20 }), ValidationError);
   assert.throws(() => analyse({ ...base, weightKg: Number.NaN }), ValidationError);
   assert.throws(() => analyse(base, { targetWeightKg: 5 }), ValidationError);
+  assert.throws(() => analyse(base, { weeklyLossKg: 2 }), ValidationError);
 });

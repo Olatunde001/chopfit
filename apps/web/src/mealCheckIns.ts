@@ -1,14 +1,8 @@
+import { formatCalories } from './calories.ts';
 import { appStorage } from './deviceData.ts';
 import type { MealSlot } from '@mealprep/core';
 
 const STORAGE_KEY = 'fitplan.meal.checkins.v1';
-
-export function localDate(): string {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${now.getFullYear()}-${month}-${day}`;
-}
 
 export interface MealCheckIn {
   name: string;
@@ -16,6 +10,11 @@ export interface MealCheckIn {
   kcal?: number;
   suggestion?: { templateId: string; multiplier: string };
   libraryPortion?: { foodId: string; grams: number };
+}
+
+export function formatMealPortion(portion: string): string {
+  return portion.replace(/(Photo estimate: )(\d+)–(\d+) kcal$/, (_, prefix: string, low: string, high: string) =>
+    `${prefix}${formatCalories(Number(low))}–${formatCalories(Number(high))} kcal`);
 }
 
 export function loadMealCheckIns(): Record<string, MealCheckIn> {

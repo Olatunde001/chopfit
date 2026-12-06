@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { localDate } from './mealCheckIns.ts';
+import { localDate } from './dates.ts';
 
 import { currentDeviceData } from './deviceData.ts';
 

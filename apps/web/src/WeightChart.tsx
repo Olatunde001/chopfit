@@ -1,3 +1,4 @@
+import { formatDate } from './dates.ts';
 import { dayNumber, type WeightEntry } from '@mealprep/core';
 
 interface Props {
@@ -10,13 +11,6 @@ interface Props {
 const W = 400;
 const H = 240;
 const M = { top: 14, right: 12, bottom: 28, left: 40 };
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-export function formatDate(date: string): string {
-  const [, m, d] = date.split('-');
-  return `${Number(d)} ${MONTHS[Number(m) - 1] ?? ''}`;
-}
 
 export function WeightChart({ entries, targetKg, healthyMinKg, healthyMaxKg }: Props) {
   if (entries.length === 0) return null;

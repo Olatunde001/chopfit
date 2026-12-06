@@ -1,3 +1,4 @@
+import { formatCalories } from './calories.ts';
 import { useEffect, useState, type FormEvent } from 'react';
 import { FOODS, getFood, kcalForGrams, type MealSlot } from '@mealprep/core';
 import type { MealCheckIn } from './mealCheckIns.ts';
@@ -127,7 +128,7 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
       ? [`${item.manualName?.trim()}: ${item.manualPortion.trim()}`] : []);
     const portions = [
       ...manualPortions,
-      missingCalories ? 'Total calories unknown' : `Photo estimate: ${estimate.low}–${estimate.high} kcal`,
+      missingCalories ? 'Total calories unknown' : `Photo estimate: ${formatCalories(estimate.low)}–${formatCalories(estimate.high)} kcal`,
     ];
     if (save(slot, {
       name,
@@ -216,7 +217,7 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
           )}
           {reviewComplete && missingCalories && <p className="hint">You can save this meal with total calories unknown.</p>}
           {reviewComplete && !missingCalories && (
-            <p className="scan-estimate"><strong>About {mid} kcal</strong><br />Estimated range {estimate.low}–{estimate.high} kcal</p>
+            <p className="scan-estimate"><strong>About {formatCalories(mid)} kcal</strong><br />Estimated range {formatCalories(estimate.low)}–{formatCalories(estimate.high)} kcal</p>
           )}
           <label>Save as
             <select value={slot} onChange={(event) => { setSlot(event.target.value as MealSlot); setReplace(false); }}>

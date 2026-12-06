@@ -7,6 +7,7 @@ import {
   ValidationError,
   type ActivityLevel,
   type AnalysisResult,
+  type EligibleResult,
   type Sex,
 } from '@mealprep/core';
 import { BrandMark, EmptyState, TabIllustration } from './art.tsx';
@@ -17,8 +18,10 @@ import { Meals, ProteinPreference } from './Meals.tsx';
 import { Appearance } from './Appearance.tsx';
 import { GuestData } from './GuestData.tsx';
 import { Progress } from './Progress.tsx';
-import { loadMealCheckIns, localDate } from './mealCheckIns.ts';
-import { completedThisWeek, currentWeek, loadDone, loadSettings, saveWorkoutSettings, WorkoutSettingsFields, Workouts, type Settings } from './Workouts.tsx';
+import { loadMealCheckIns } from './mealCheckIns.ts';
+import { currentWeek, formatDate, useLocalToday } from './dates.ts';
+import { formatCalories, WORKOUT_CALORIE_NOTE } from './calories.ts';
+import { completedThisWeek, loadDone, loadSettings, saveWorkoutSettings, WorkoutSettingsFields, Workouts, type Settings } from './Workouts.tsx';
 import { LocalWeightRepository } from './repository.ts';
 import { Reminders } from './Reminders.tsx';
 import { loadOneSignal, needsHomeScreenForPush } from './pushSubscriptions.ts';
@@ -36,6 +39,7 @@ interface FormState {
   weightKg: string;
   activity: ActivityLevel;
   target: string;
+  weeklyLoss: string;
   mainMealProtein: ProteinChoice;
   planStartedOn?: string;
 }
@@ -49,13 +53,14 @@ const DEFAULTS: FormState = {
   weightKg: '',
   activity: 'light',
   target: '',
+  weeklyLoss: '',
   mainMealProtein: 'rotate',
 };
 
 const ACTIVITY_LABELS: Record<ActivityLevel, string> = {
   sedentary: 'Sedentary (little or no exercise)',
   light: 'Light (1–3 workouts per week)',
-  moderate: 'Moderate (3–5 workouts per week)',
+  moderate: 'Moderate (4–5 workouts per week)',
   active: 'Active (6–7 workouts per week)',
   very_active: 'Very active (physical job or twice-daily training)',
 };
@@ -83,19 +88,23 @@ function saveForm(form: FormState): void {
   }
 }
 
+function analyseForm(form: FormState, initialStep = false) {
+  return analyse({
+    sex: form.sex,
+    ageYears: Number(form.age),
+    heightCm: Number(form.heightCm),
+    weightKg: Number(form.weightKg),
+    activityLevel: form.activity,
+  }, initialStep ? {} : {
+    targetWeightKg: form.target.trim() ? Number(form.target) : undefined,
+    weeklyLossKg: form.weeklyLoss ? Number(form.weeklyLoss) : undefined,
+  });
+}
+
 function computeAnalysis(form: FormState): AnalysisResult | null {
-  if ([form.age, form.heightCm, form.weightKg].some((v) => v.trim() === '')) return null;
+  if ([form.age, form.heightCm, form.weightKg].some((value) => !value.trim())) return null;
   try {
-    return analyse(
-      {
-        sex: form.sex,
-        ageYears: Number(form.age),
-        heightCm: Number(form.heightCm),
-        weightKg: Number(form.weightKg),
-        activityLevel: form.activity,
-      },
-      form.target.trim() === '' ? {} : { targetWeightKg: Number(form.target) },
-    );
+    return analyseForm(form);
   } catch {
     return null;
   }
@@ -115,6 +124,7 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
   onSignIn?: () => void;
   pushReminders?: boolean;
 }) {
+  const today = useLocalToday();
   const [repo] = useState(() => new LocalWeightRepository());
   const [form, setForm] = useState<FormState>(loadForm);
   const [result, setResult] = useState<AnalysisResult | null>(null);
@@ -228,11 +238,7 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
 
     let res: AnalysisResult;
     try {
-      const target = guidedSetup && step === 0 ? '' : form.target.trim();
-      res = analyse(
-        { sex: form.sex, ageYears: Number(form.age), heightCm: Number(form.heightCm), weightKg: Number(form.weightKg), activityLevel: form.activity },
-        target === '' ? {} : { targetWeightKg: Number(target) },
-      );
+      res = analyseForm(form, guidedSetup && step === 0);
     } catch (err) {
       setError(err instanceof ValidationError ? err.message : 'Something went wrong. Please check your entries.');
       return;
@@ -253,7 +259,7 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
         && res.plan.planTargetKg === previous.planTargetKg
         && res.plan.weeklyRateKg === previous.weeklyRateKg
         && Number(form.weightKg) === Number(saved?.weightKg);
-      const next = { ...form, planStartedOn: (sameGoal && saved?.planStartedOn) || localDate() };
+      const next = { ...form, planStartedOn: (sameGoal && saved?.planStartedOn) || today };
       saveForm(next);
       setSaved(next);
       if (guidedSetup) {
@@ -298,7 +304,7 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
           ) : !savedAnalysis.eligible ? (
             <Results result={savedAnalysis} />
           ) : (
-            <Meals analysis={savedAnalysis} protein={saved?.mainMealProtein ?? 'as_listed'} onProteinChange={updateProtein} onVerifyEmail={signedIn ? () => {
+            <Meals today={today} analysis={savedAnalysis} protein={saved?.mainMealProtein ?? 'as_listed'} onProteinChange={updateProtein} onVerifyEmail={signedIn ? () => {
               goTo('profile');
               requestAnimationFrame(() => document.getElementById('account')?.scrollIntoView({ block: 'start' }));
             } : undefined} />
@@ -317,7 +323,7 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
           ) : !savedAnalysis.eligible ? (
             <Results result={savedAnalysis} />
           ) : (
-            <Workouts analysis={savedAnalysis} weightKg={Number(saved?.weightKg)} />
+            <Workouts today={today} analysis={savedAnalysis} weightKg={Number(saved?.weightKg)} />
           )}
         </div>
       )}
@@ -333,7 +339,7 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
           ) : !savedAnalysis.eligible ? (
             <Results result={savedAnalysis} />
           ) : (
-            <Progress analysis={savedAnalysis} currentWeightKg={Number(saved?.weightKg)} planStartedOn={saved?.planStartedOn} repo={repo} />
+            <Progress today={today} analysis={savedAnalysis} currentWeightKg={Number(saved?.weightKg)} planStartedOn={saved?.planStartedOn} repo={repo} />
           )}
         </div>
       )}
@@ -344,7 +350,7 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
         {guidedSetup && <p>Set up your plan to get meals and workouts tailored to your goal.</p>}
       </section>
       {!guidedSetup && savedAnalysis?.eligible && (
-        <TodayPlan target={savedAnalysis.plan.dailyCalorieTarget} open={goTo} />
+        <TodayPlan today={today} analysis={savedAnalysis} open={goTo} />
       )}
       {(!signedIn || guidedSetup) && <form className="card setup-card" onSubmit={onSubmit} noValidate>
         {guidedSetup && (
@@ -391,6 +397,16 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
             <label htmlFor="target">Target weight (kg, optional)</label>
             <input id="target" inputMode="decimal" value={form.target} onChange={(e) => set('target', e.target.value)} />
           </div>
+          <div>
+            <label htmlFor="weekly-loss">Weight-loss pace</label>
+            <select id="weekly-loss" value={form.weeklyLoss} onChange={(event) => set('weeklyLoss', event.target.value)}>
+              <option value="">Automatic</option>
+              <option value="0.25">0.25 kg per week</option>
+              <option value="0.5">0.5 kg per week</option>
+              <option value="0.75">0.75 kg per week</option>
+              <option value="1">1 kg per week</option>
+            </select>
+          </div>
           <div className="full">
             <label htmlFor="activity">Activity level</label>
             <select id="activity" value={form.activity} onChange={(e) => set('activity', e.target.value as ActivityLevel)}>
@@ -398,6 +414,7 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
                 <option key={k} value={k}>{ACTIVITY_LABELS[k]}</option>
               ))}
             </select>
+            <p className="hint">Choose your usual activity, including workouts you regularly do.</p>
           </div>
           <div className="full"><ProteinPreference value={form.mainMealProtein} onChange={(choice) => set('mainMealProtein', choice)} /></div>
           </>}
@@ -446,7 +463,7 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
             <>
               <section className="card profile-target">
                 <h2>Daily meal target</h2>
-                <p><strong>{savedAnalysis.plan.dailyCalorieTarget.toLocaleString()}</strong> kcal / day</p>
+                <p><strong>{formatCalories(savedAnalysis.plan.dailyCalorieTarget)}</strong> kcal / day</p>
                 <button type="button" className="secondary" onClick={() => goTo('meals')}>Open meal plan</button>
               </section>
               <section className="card">
@@ -509,31 +526,43 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
   );
 }
 
-function TodayPlan({ target, open }: { target: number; open: (tab: Tab) => void }) {
-  const today = localDate();
+function TodayPlan({ today, analysis, open }: { today: string; analysis: EligibleResult; open: (tab: Tab) => void }) {
+  const target = analysis.plan.dailyCalorieTarget;
+  const floorNotice = analysis.warnings.find((warning) =>
+    warning.code === 'calorie_floor_applied' || warning.code === 'calorie_floor_prevents_progress');
   const meals = Object.entries(loadMealCheckIns()).filter(([key]) => key.startsWith(`${today}:`)).map(([, meal]) => meal);
   const withCalories = meals.filter((meal) => typeof meal.kcal === 'number' && Number.isFinite(meal.kcal));
   const kcal = withCalories.reduce((total, meal) => total + meal.kcal!, 0);
-  const { weekStart, todayIndex } = currentWeek();
+  const { weekStart, todayIndex } = currentWeek(today);
+  const completeCalories = withCalories.length === meals.length;
+  const remaining = target - kcal;
   const completed = completedThisWeek(loadDone(), weekStart, todayIndex).length;
 
   return (
     <section className="card today-plan" id="today-plan" tabIndex={-1}>
       <div className="today-heading">
         <h2>Today</h2>
-        <span>{new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date())}</span>
+        <span>{formatDate(today, { weekday: 'short' })}</span>
       </div>
       <dl className="today-target">
         <dt>Daily calorie target</dt>
-        <dd>{target.toLocaleString()} <span>kcal</span></dd>
+        <dd>{formatCalories(target)} <span>kcal</span></dd>
       </dl>
       <dl className="today-metrics">
         <div><dt>Meals logged</dt><dd>{meals.length}</dd></div>
         <div><dt>Workouts this week</dt><dd>{completed}</dd></div>
-        {withCalories.length > 0 && (
-          <div><dt>{withCalories.length === meals.length ? 'Estimated kcal logged' : 'Estimated kcal logged (partial)'}</dt><dd>{kcal.toLocaleString()}</dd></div>
-        )}
+        <div>
+          <dt>{completeCalories || !withCalories.length ? 'Estimated kcal logged' : 'Estimated kcal logged (partial)'}</dt>
+          <dd>{!completeCalories && !withCalories.length ? 'Unknown' : formatCalories(kcal)}</dd>
+        </div>
+        <div>
+          <dt>{completeCalories && remaining < 0 ? 'Over target today' : 'Remaining today'}</dt>
+          <dd>{completeCalories ? `${formatCalories(Math.abs(remaining))} kcal` : 'Unknown'}</dd>
+        </div>
       </dl>
+      {!completeCalories && <p className="hint">Some logged meals are missing calorie estimates.</p>}
+      {floorNotice && <p className="hint">{floorNotice.message}</p>}
+      <p className="hint">{WORKOUT_CALORIE_NOTE}</p>
       <button className="primary" type="button" onClick={() => open('meals')}><Icon name="bowl" size={19} /> See today’s meals</button>
       <div className="today-links">
         <button className="secondary" type="button" onClick={() => open('workouts')}>See my workouts</button>
@@ -586,42 +615,36 @@ function Results({ result, weightKg }: { result: AnalysisResult; weightKg?: numb
         </div>
       </section>
 
-      {plan.direction !== 'maintain' && (
-        <section className="card">
-          <h2>Your plan</h2>
+      <section className="card">
+        <h2>Your plan</h2>
+        {plan.direction !== 'maintain' && (
           <div className="stats">
             <div className="stat">
               <div className="value">{plan.planTargetKg} kg</div>
               <p className="label">Plan target ({plan.kgToChange} kg to {plan.direction})</p>
             </div>
             <div className="stat">
-              <div className="value">{plan.weeklyRateKg} kg</div>
-              <p className="label">Per week</p>
+              <div className="value">{plan.weeklyRateKg > 0 && plan.weeklyRateKg < 0.01
+                ? '<0.01' : plan.weeklyRateKg.toLocaleString(undefined, { maximumFractionDigits: 2 })} kg</div>
+              <p className="label">Estimated {plan.direction === 'lose' ? 'loss' : 'gain'} per week</p>
             </div>
             <div className="stat">
-              <div className="value">{plan.dailyCalorieTarget} kcal</div>
-              <p className="label">Daily calories</p>
-            </div>
-            <div className="stat">
-              <div className="value">{plan.weeklyRateKg > 0 ? `~${plan.estimatedWeeks} wks` : '—'}</div>
+              <div className="value">{plan.estimatedWeeks > 0 ? `~${plan.estimatedWeeks} wks` : '—'}</div>
               <p className="label">Estimated time</p>
             </div>
           </div>
-          <EnergyBars bmr={result.bmrKcal} maintenance={result.maintenanceKcal} target={plan.dailyCalorieTarget} />
-        </section>
-      )}
+        )}
+        <EnergyBars bmr={result.bmrKcal} maintenance={result.maintenanceKcal} target={plan.dailyCalorieTarget} />
+        <p className="hint">Maintenance uses resting calories × {result.activityMultiplier} for your usual activity.</p>
+        {plan.dailyCalorieAdjustment < 0 && (
+          <p className="hint">Daily deficit of {formatCalories(-plan.dailyCalorieAdjustment)} kcal. Pace and time to goal are estimates.</p>
+        )}
+      </section>
 
-      {plan.direction === 'maintain' && (
-        <section className="card">
-          <h2>Your plan</h2>
-          <p>Maintain your weight at about {result.maintenanceKcal} kcal per day.</p>
-        </section>
-      )}
-
-      {result.warnings.length > 0 && (
+      {result.warnings.some((warning) => !warning.code.startsWith('calorie_floor_')) && (
         <section className="card">
           <h2>Things to know</h2>
-          {result.warnings.map((w) => (
+          {result.warnings.filter((warning) => !warning.code.startsWith('calorie_floor_')).map((w) => (
             <p className="warning" key={w.code}>{w.message}</p>
           ))}
         </section>

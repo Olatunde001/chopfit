@@ -17,6 +17,7 @@ const HEALTHY_BMI_MAX = 24.9;
 
 /** Approximate energy content of 1 kg of body weight change. */
 const KCAL_PER_KG = 7700;
+const DAILY_KCAL_PER_WEEKLY_KG = KCAL_PER_KG / 7;
 
 /** Minimum daily intake the app will ever recommend without professional supervision. */
 const CALORIE_FLOOR = { male: 1500, female: 1200 } as const;
@@ -54,6 +55,8 @@ function validate(profile: Profile): void {
   assertRange('Age', profile.ageYears, 0, 120);
   assertRange('Height (cm)', profile.heightCm, 100, 250);
   assertRange('Weight (kg)', profile.weightKg, 30, 400);
+  if (!Object.hasOwn(ACTIVITY_MULTIPLIER, profile.activityLevel)) throw new ValidationError('Choose an activity level.');
+  if (profile.sex !== 'male' && profile.sex !== 'female') throw new ValidationError('Choose a sex for the calorie calculation.');
 }
 
 // ---- Core calculations -------------------------------------------------
@@ -108,6 +111,8 @@ export function analyse(profile: Profile, options: AnalyseOptions = {}): Analysi
     assertRange('Target weight (kg)', options.targetWeightKg, 30, 400);
   }
 
+  if (options.weeklyLossKg !== undefined) assertRange('Weekly loss (kg)', options.weeklyLossKg, MIN_LOSS_KG_PER_WEEK, MAX_LOSS_KG_PER_WEEK);
+
   const bmi = calculateBmi(profile.weightKg, profile.heightCm);
   const status = classifyBmi(bmi);
   const healthyRange = healthyWeightRange(profile.heightCm);
@@ -153,7 +158,7 @@ export function analyse(profile: Profile, options: AnalyseOptions = {}): Analysi
   const delta = round1(planTargetKg - profile.weightKg);
   const direction: Direction = delta < 0 ? 'lose' : delta > 0 ? 'gain' : 'maintain';
 
-  const plan = buildPlan({ profile, direction, delta, planTargetKg, maintenance, warnings });
+  const plan = buildPlan({ profile, direction, delta, planTargetKg, maintenance, warnings, weeklyLossKg: options.weeklyLossKg });
 
   return {
     eligible: true,
@@ -162,6 +167,7 @@ export function analyse(profile: Profile, options: AnalyseOptions = {}): Analysi
     healthyRange,
     kgToHealthyRange: round1(kgToHealthyRange),
     bmrKcal: bmr,
+    activityMultiplier: ACTIVITY_MULTIPLIER[profile.activityLevel],
     maintenanceKcal: maintenance,
     plan,
     warnings,
@@ -175,67 +181,39 @@ function buildPlan(args: {
   planTargetKg: number;
   maintenance: number;
   warnings: Warning[];
+  weeklyLossKg?: number;
 }): Plan {
-  const { profile, direction, delta, planTargetKg, maintenance, warnings } = args;
-
-  if (direction === 'maintain') {
-    return {
-      direction,
-      planTargetKg,
-      kgToChange: 0,
-      weeklyRateKg: 0,
-      dailyCalorieAdjustment: 0,
-      dailyCalorieTarget: maintenance,
-      estimatedWeeks: 0,
-    };
-  }
-
+  const { profile, direction, delta, planTargetKg, maintenance, warnings, weeklyLossKg } = args;
   const floor = CALORIE_FLOOR[profile.sex];
-  let rate: number;
-  let adjustment: number;
+  const automaticLoss = Math.min(MAX_LOSS_KG_PER_WEEK, Math.max(MIN_LOSS_KG_PER_WEEK, profile.weightKg * 0.0075));
+  const requestedRate = direction === 'lose' ? -(weeklyLossKg ?? automaticLoss) : direction === 'gain' ? GAIN_KG_PER_WEEK : 0;
+  const requestedTarget = maintenance + Math.sign(requestedRate) * Math.round(Math.abs(requestedRate) * DAILY_KCAL_PER_WEEKLY_KG);
+  const dailyCalorieTarget = Math.max(floor, requestedTarget);
+  const dailyCalorieAdjustment = dailyCalorieTarget - maintenance;
+  const directionalAdjustment = direction === 'lose' ? -dailyCalorieAdjustment : direction === 'gain' ? dailyCalorieAdjustment : 0;
+  const weeklyRateKg = Math.max(0, directionalAdjustment / DAILY_KCAL_PER_WEEKLY_KG);
+  const kgToChange = Math.abs(delta);
 
-  if (direction === 'lose') {
-    // 0.75% of body weight per week, bounded to 0.25–1 kg.
-    rate = Math.min(MAX_LOSS_KG_PER_WEEK, Math.max(MIN_LOSS_KG_PER_WEEK, profile.weightKg * 0.0075));
-    adjustment = -Math.round((rate * KCAL_PER_KG) / 7);
-
-    if (maintenance + adjustment < floor) {
-      const available = maintenance - floor;
-      if (available <= 0) {
-        warnings.push({
-          code: 'calorie_floor_prevents_progress',
-          message:
-            'Your estimated maintenance calories are at or below the minimum safe intake, so the app cannot set a deficit. Please consult a professional.',
-        });
-        return {
-          direction,
-          planTargetKg,
-          kgToChange: Math.abs(delta),
-          weeklyRateKg: 0,
-          dailyCalorieAdjustment: 0,
-          dailyCalorieTarget: Math.max(maintenance, floor),
-          estimatedWeeks: 0,
-        };
-      }
-      adjustment = -available;
-      rate = (available * 7) / KCAL_PER_KG;
-      warnings.push({
-        code: 'calorie_floor_applied',
-        message: `Daily calories are held at the minimum safe level of ${floor} kcal, so progress will be slower.`,
-      });
-    }
-  } else {
-    rate = GAIN_KG_PER_WEEK;
-    adjustment = Math.round((rate * KCAL_PER_KG) / 7);
+  if (requestedTarget < floor) {
+    const minimum = new Intl.NumberFormat('en-NG').format(floor);
+    const noDeficit = direction === 'lose' && weeklyRateKg === 0;
+    warnings.push({
+      code: noDeficit ? 'calorie_floor_prevents_progress' : 'calorie_floor_applied',
+      message: noDeficit
+        ? `Estimated maintenance is at or below the ${minimum} kcal minimum. This plan cannot set a calorie deficit.`
+        : direction === 'lose'
+          ? `The ${minimum} kcal daily minimum reduces your weekly loss pace.`
+          : `The daily target is held at the ${minimum} kcal minimum.`,
+    });
   }
 
   return {
     direction,
     planTargetKg,
-    kgToChange: Math.abs(delta),
-    weeklyRateKg: Math.round(rate * 100) / 100,
-    dailyCalorieAdjustment: adjustment,
-    dailyCalorieTarget: maintenance + adjustment,
-    estimatedWeeks: Math.ceil(Math.abs(delta) / rate),
+    kgToChange,
+    weeklyRateKg,
+    dailyCalorieAdjustment,
+    dailyCalorieTarget,
+    estimatedWeeks: directionalAdjustment > 0 ? Math.ceil(kgToChange * DAILY_KCAL_PER_WEEKLY_KG / directionalAdjustment) : 0,
   };
 }

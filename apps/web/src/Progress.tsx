@@ -10,10 +10,12 @@ import {
 import { EmptyState } from './art.tsx';
 import { ProgressRing } from './diagrams.tsx';
 import type { WeightRepository } from './repository.ts';
-import { WeightChart, formatDate } from './WeightChart.tsx';
-import { completedThisWeek, currentWeek, loadDone, loadSettings } from './Workouts.tsx';
+import { WeightChart } from './WeightChart.tsx';
+import { completedThisWeek, loadDone, loadSettings } from './Workouts.tsx';
 
-import { loadMealCheckIns, localDate } from './mealCheckIns.ts';
+import { formatMealPortion, loadMealCheckIns } from './mealCheckIns.ts';
+import { currentWeek, formatDate } from './dates.ts';
+import { formatCalories } from './calories.ts';
 
 const STATUS_BADGE: Record<string, string> = {
   on_track: 'On track',
@@ -27,12 +29,13 @@ const STATUS_BADGE: Record<string, string> = {
 
 interface Props {
   analysis: EligibleResult;
+  today: string;
   currentWeightKg: number;
   planStartedOn?: string;
   repo: WeightRepository;
 }
 
-function PlanCheck({ analysis, entries, currentWeightKg, planStartedOn }: Omit<Props, 'repo'> & { entries: WeightEntry[] }) {
+function PlanCheck({ analysis, entries, currentWeightKg, planStartedOn, today }: Omit<Props, 'repo'> & { entries: WeightEntry[] }) {
   const { plan } = analysis;
   const last = entries[entries.length - 1];
   const expected = last && planStartedOn && last.date > planStartedOn ? expectedWeightKg(
@@ -43,8 +46,7 @@ function PlanCheck({ analysis, entries, currentWeightKg, planStartedOn }: Omit<P
     },
   ) : null;
 
-  const { weekStart, todayIndex } = currentWeek();
-  const today = localDate();
+  const { weekStart, todayIndex } = currentWeek(today);
   const meals = Object.entries(loadMealCheckIns()).filter(([key]) => {
     const date = key.slice(0, 10);
     return date >= weekStart && date <= today;
@@ -63,7 +65,7 @@ function PlanCheck({ analysis, entries, currentWeightKg, planStartedOn }: Omit<P
       <h2>This week</h2>
       <div className="stats">
         <div className="stat">
-          <div className="value">{plan.dailyCalorieTarget} kcal</div>
+          <div className="value">{formatCalories(plan.dailyCalorieTarget)} kcal</div>
           <p className="label">Daily eating target</p>
         </div>
         <div className="stat">
@@ -88,7 +90,7 @@ function PlanCheck({ analysis, entries, currentWeightKg, planStartedOn }: Omit<P
       {meals.length > 0 && (
         <details>
           <summary>Meals logged this week</summary>
-          <ul>{meals.map(([key, meal]) => <li key={key}>{formatDate(key.slice(0, 10))} · {meal.name}{meal.portion ? ` · ${meal.portion}` : ''}</li>)}</ul>
+          <ul>{meals.map(([key, meal]) => <li key={key}>{formatDate(key.slice(0, 10))} · {meal.name}{meal.portion ? ` · ${formatMealPortion(meal.portion)}` : ''}</li>)}</ul>
         </details>
       )}
       {workouts.length > 0 && (
@@ -107,10 +109,10 @@ function PlanCheck({ analysis, entries, currentWeightKg, planStartedOn }: Omit<P
   );
 }
 
-export function Progress({ analysis, currentWeightKg, planStartedOn, repo }: Props) {
+export function Progress({ analysis, currentWeightKg, planStartedOn, repo, today }: Props) {
   const [entries, setEntries] = useState<WeightEntry[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [date, setDate] = useState(localDate);
+  const [date, setDate] = useState('');
   const [weight, setWeight] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -145,7 +147,7 @@ export function Progress({ analysis, currentWeightKg, planStartedOn, repo }: Pro
       return;
     }
     try {
-      await repo.upsert({ date, weightKg: Number(weight) });
+      await repo.upsert({ date: date || today, weightKg: Number(weight) });
       setEntries(await repo.list());
       setWeight('');
     } catch (err) {
@@ -169,7 +171,7 @@ export function Progress({ analysis, currentWeightKg, planStartedOn, repo }: Pro
         <div className="grid">
           <div>
             <label htmlFor="log-date">Date</label>
-            <input id="log-date" type="date" value={date} max={localDate()} onChange={(e) => setDate(e.target.value)} />
+            <input id="log-date" type="date" value={date || today} max={today} onChange={(e) => setDate(e.target.value)} />
           </div>
           <div>
             <label htmlFor="log-weight">Weight (kg)</label>
@@ -232,7 +234,7 @@ export function Progress({ analysis, currentWeightKg, planStartedOn, repo }: Pro
         </section>
       )}
 
-      <PlanCheck analysis={analysis} entries={entries} currentWeightKg={currentWeightKg} planStartedOn={planStartedOn} />
+      <PlanCheck today={today} analysis={analysis} entries={entries} currentWeightKg={currentWeightKg} planStartedOn={planStartedOn} />
 
       {loaded && entries.length > 0 && (
         <section className="card">
@@ -248,7 +250,7 @@ export function Progress({ analysis, currentWeightKg, planStartedOn, repo }: Pro
             <tbody>
               {[...entries].reverse().map((e) => (
                 <tr key={e.id}>
-                  <td>{formatDate(e.date)} {e.date.slice(0, 4)}</td>
+                  <td>{formatDate(e.date, { year: 'numeric' })}</td>
                   <td>{e.weightKg} kg</td>
                   <td>
                     <button className="link" type="button" onClick={() => onDelete(e.id)} aria-label={`Delete entry for ${formatDate(e.date)}`}>

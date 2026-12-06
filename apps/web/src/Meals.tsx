@@ -1,6 +1,8 @@
+import { currentWeek, dateAt, formatDate } from './dates.ts';
+import { formatCalories } from './calories.ts';
 import { MealScan } from './MealScan.tsx';
 import { appStorage } from './deviceData.ts';
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   buildShoppingList,
   getFood,
@@ -18,7 +20,7 @@ import {
   type PlannedMeal,
   type OilLevel,
 } from '@mealprep/core';
-import { loadMealCheckIns, localDate, saveMealCheckIn, type MealCheckIn } from './mealCheckIns.ts';
+import { formatMealPortion, loadMealCheckIns, saveMealCheckIn, type MealCheckIn } from './mealCheckIns.ts';
 import { CalorieRing } from './diagrams.tsx';
 import { Icon, type IconName } from './icons.tsx';
 
@@ -47,17 +49,6 @@ const SLOT_COLOR: Record<MealSlot, string> = {
   snack: 'var(--leaf)',
   dinner: 'var(--indigo)',
 };
-
-function dateAt(day: number): string {
-  return new Date(day * 86_400_000).toISOString().slice(0, 10);
-}
-
-function dayLabel(day: number, today: number): string {
-  if (day === today) return 'Today';
-  return new Date(day * 86_400_000).toLocaleDateString('en', {
-    weekday: 'short', day: 'numeric', timeZone: 'UTC',
-  });
-}
 
 function loadMenu(key: string): DayPlan[] | null {
   try {
@@ -152,23 +143,35 @@ export function ProteinPreference({ value, onChange }: { value: ProteinChoice; o
   );
 }
 
-export function Meals({ analysis, protein, onProteinChange, onVerifyEmail }: {
+export function Meals({ analysis, protein, onProteinChange, onVerifyEmail, today }: {
+  today: string;
   analysis: EligibleResult;
   protein: ProteinChoice;
   onProteinChange: (choice: ProteinChoice) => void;
   onVerifyEmail?: () => void;
 }) {
   const target = analysis.plan.dailyCalorieTarget;
-  const today = localDate();
   const todayNumber = dayNumber(today);
-  const monday = todayNumber - ((todayNumber + 3) % 7 + 7) % 7;
+  const { monday } = currentWeek(today);
   const [weekOffset, setWeekOffset] = useState(0);
   const start = monday + 7 * weekOffset;
-  const [selectedDate, setSelectedDate] = useState(today);
-  const selectedDay = dayNumber(selectedDate);
-  const day = selectedDay >= start && selectedDay < start + 7 ? selectedDay - start : 0;
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const defaultDay = weekOffset === 0 ? todayNumber : start;
+  const selectedDay = selectedDate ? dayNumber(selectedDate) : defaultDay;
+  const day = (selectedDay >= start && selectedDay < start + 7 ? selectedDay : defaultDay) - start;
   const mealDate = dateAt(start + day);
   const canLog = start + day <= todayNumber;
+  const dayPicker = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = dayPicker.current;
+    const active = row?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!row || !active) return;
+    const bounds = row.getBoundingClientRect();
+    const pill = active.getBoundingClientRect();
+    if (pill.left < bounds.left || pill.right > bounds.right) {
+      row.scrollLeft += pill.left - bounds.left - (bounds.width - pill.width) / 2;
+    }
+  }, [mealDate]);
   const [menus, setMenus] = useState<Record<string, DayPlan[]>>({});
   const [menuError, setMenuError] = useState(false);
   const [checkIns, setCheckIns] = useState(loadMealCheckIns);
@@ -186,6 +189,7 @@ export function Meals({ analysis, protein, onProteinChange, onVerifyEmail }: {
   }
 
   const [oil, setOil] = useState<OilLevel>(loadOil);
+  const [adjustment, setAdjustment] = useState<{ date: string; previousKcal: number; source: string } | null>(null);
 
   function chooseOil(level: OilLevel) {
     setOil(level);
@@ -209,13 +213,14 @@ export function Meals({ analysis, protein, onProteinChange, onVerifyEmail }: {
     return (
       <section className="card">
         <h2>Meal plan unavailable</h2>
-        <p>A meal plan could not be created for a daily target of {target} kcal.</p>
+        <p>A meal plan could not be created for a daily target of {formatCalories(target)} kcal.</p>
       </section>
     );
   }
 
   const plan = week[day]!;
   const gap = plan.deviationKcal;
+  const calorieDelta = adjustment?.date === mealDate ? plan.totalKcal - adjustment.previousKcal : null;
 
   function swap(slot: MealSlot) {
     const replacement = swapMeal(plan, slot, oil, protein);
@@ -232,7 +237,8 @@ export function Meals({ analysis, protein, onProteinChange, onVerifyEmail }: {
 
   function openManualLog() {
     setWeekOffset(0);
-    setSelectedDate(today);
+    setSelectedDate(null);
+    setAdjustment(null);
     requestAnimationFrame(() => {
       const log = document.getElementById('manual-meals');
       log?.focus({ preventScroll: true });
@@ -258,12 +264,12 @@ export function Meals({ analysis, protein, onProteinChange, onVerifyEmail }: {
       </header>
       {onVerifyEmail && <MealScan
         onVerifyEmail={onVerifyEmail}
-        save={(slot, meal) => checkIn(localDate(), slot, meal)}
-        hasMeal={(slot) => Boolean(checkIns[`${localDate()}:${slot}`])}
+        save={(slot, meal) => checkIn(today, slot, meal)}
+        hasMeal={(slot) => Boolean(checkIns[`${today}:${slot}`])}
       />}
       <section className="card">
         <h2>Your meal plan</h2>
-        <p className="hint">Built around your daily target of {target} kcal.</p>
+        <p className="hint">Built around your daily target of {formatCalories(target)} kcal.</p>
         <div className="daypicker" role="group" aria-label="Week">
           {[0, 1].map((offset) => (
             <button
@@ -273,23 +279,28 @@ export function Meals({ analysis, protein, onProteinChange, onVerifyEmail }: {
               aria-pressed={weekOffset === offset}
               onClick={() => {
                 setWeekOffset(offset);
-                setSelectedDate(offset === 0 ? today : dateAt(monday + 7));
+                setSelectedDate(null);
+                setAdjustment(null);
               }}
             >
               {offset === 0 ? 'This week' : 'Next week'}
             </button>
           ))}
         </div>
-        <div className="daypicker" role="group" aria-label="Day">
+        <div className="daypicker" role="group" aria-label="Day" ref={dayPicker}>
           {week.map((_, i) => (
             <button
               key={i}
               type="button"
               className={i === day ? 'daybtn active' : 'daybtn'}
               aria-pressed={i === day}
-              onClick={() => setSelectedDate(dateAt(start + i))}
+              onClick={() => {
+                setSelectedDate(start + i === todayNumber ? null : dateAt(start + i));
+                setAdjustment(null);
+              }}
             >
-              {dayLabel(start + i, todayNumber)}
+              {start + i === todayNumber && 'Today · '}
+              {formatDate(dateAt(start + i), { weekday: 'short' })}
             </button>
           ))}
         </div>
@@ -308,10 +319,14 @@ export function Meals({ analysis, protein, onProteinChange, onVerifyEmail }: {
         </div>
         <p className="gap-note">
           {gap === 0
-            ? `Exactly on your ${plan.targetKcal} kcal target.`
-            : `${Math.abs(gap)} kcal ${gap < 0 ? 'under' : 'over'} your ${plan.targetKcal} kcal target.`}
+            ? `Exactly on your ${formatCalories(plan.targetKcal)} kcal target.`
+            : `${formatCalories(Math.abs(gap))} kcal ${gap < 0 ? 'under' : 'over'} your ${formatCalories(plan.targetKcal)} kcal target.`}
         </p>
-        <ProteinPreference value={protein} onChange={onProteinChange} />
+        <ProteinPreference value={protein} onChange={(choice) => {
+          if (choice === protein) return;
+          setAdjustment({ date: mealDate, previousKcal: plan.totalKcal, source: 'Protein updated' });
+          onProteinChange(choice);
+        }} />
         <div className="oilrow" role="group" aria-label="Cooking oil">
           <span id="oil-label">Cooking oil</span>
           {(['light', 'regular'] as const).map((level) => (
@@ -320,12 +335,21 @@ export function Meals({ analysis, protein, onProteinChange, onVerifyEmail }: {
               type="button"
               className={oil === level ? 'daybtn active' : 'daybtn'}
               aria-pressed={oil === level}
-              onClick={() => chooseOil(level)}
+              onClick={() => {
+                if (level === oil) return;
+                setAdjustment({ date: mealDate, previousKcal: plan.totalKcal, source: 'Cooking oil updated' });
+                chooseOil(level);
+              }}
             >
               {level === 'light' ? 'Light' : 'Regular'}
             </button>
           ))}
         </div>
+        <p className="hint" role="status">{adjustment && calorieDelta !== null && (
+          <>{adjustment.source}. Planned total is {formatCalories(plan.totalKcal)} kcal.
+            {' '}{calorieDelta === 0 ? 'No change in total.' : `${calorieDelta > 0 ? '+' : '−'}${formatCalories(Math.abs(calorieDelta))} kcal from before.`}
+          </>
+        )}</p>
         <p className="hint">Oil is the biggest source of variation in Nigerian dishes. Choose Light if you cook with less oil.</p>
       </section>
 
@@ -336,7 +360,7 @@ export function Meals({ analysis, protein, onProteinChange, onVerifyEmail }: {
         <section className="card" key={meal.slot}>
           <h2>
             <span className={`chip ${meal.slot}`}><Icon name={SLOT_ICON[meal.slot]} size={18} /></span>
-            {SLOT_LABEL[meal.slot]} <span className="kcal">{meal.kcal} kcal</span>
+            {SLOT_LABEL[meal.slot]} <span className="kcal">{formatCalories(meal.kcal)} kcal</span>
           </h2>
           <p className="meal-name">{meal.name}</p>
           {canLog && (
@@ -351,7 +375,7 @@ export function Meals({ analysis, protein, onProteinChange, onVerifyEmail }: {
             />
           )}
           {start + day >= todayNumber && !checkIns[`${mealDate}:${meal.slot}`] && (
-            <button type="button" className="secondary" onClick={() => swap(meal.slot)}>
+            <button type="button" className="secondary" onClick={() => { setAdjustment(null); swap(meal.slot); }}>
               Swap {SLOT_LABEL[meal.slot].toLowerCase()}
             </button>
           )}
@@ -365,7 +389,7 @@ export function Meals({ analysis, protein, onProteinChange, onVerifyEmail }: {
                     {item.portionCount} × {item.portionLabel} ({item.grams} g)
                   </span>
                 </span>
-                <span>{item.kcal} kcal</span>
+                <span>{formatCalories(item.kcal)} kcal</span>
               </li>
             ))}
           </ul>
@@ -412,7 +436,7 @@ function MealLog({ meal, entry, recent, save, oil }: {
   return (
     <div>
       {entry ? (
-        <p>Logged: {entry.name}{entry.portion ? ` · ${entry.portion}` : ''}{entry.kcal != null ? ` · about ${entry.kcal} kcal` : ''}</p>
+        <p>Logged: {entry.name}{entry.portion ? ` · ${formatMealPortion(entry.portion)}` : ''}{entry.kcal != null ? ` · about ${formatCalories(entry.kcal)} kcal` : ''}</p>
       ) : (
         <button type="button" className="secondary" onClick={() => save({ name: meal.name, portion: 'Planned portion', kcal: meal.kcal })}>
           Log planned {label}
@@ -487,7 +511,7 @@ function MealLog({ meal, entry, recent, save, oil }: {
                   <select id={`${foodFieldId}-serving`} value={suggestionMultiplier} onChange={(event) => setSuggestionMultiplier(event.target.value)}>
                     {['0.5', '1', '1.5', '2'].map((size) => <option key={size} value={size}>{size} ×</option>)}
                   </select>
-                  <p className="hint">About {Math.round(suggestion.kcal * Number(suggestionMultiplier))} kcal.</p>
+                  <p className="hint">About {formatCalories(suggestion.kcal * Number(suggestionMultiplier))} kcal.</p>
                 </>
               )}
             </>
@@ -516,7 +540,7 @@ function MealLog({ meal, entry, recent, save, oil }: {
                       <option key={option.label} value={option.grams}>{option.label} ({option.grams} g)</option>
                     ))}
                   </select>
-                  <p className="hint">About {estimatedKcal} kcal. {chosenFood.note}</p>
+                  <p className="hint">About {estimatedKcal === undefined ? '—' : formatCalories(estimatedKcal)} kcal. {chosenFood.note}</p>
                 </>
               )}
             </>
@@ -536,7 +560,7 @@ function MealLog({ meal, entry, recent, save, oil }: {
                 if (selected && save(selected)) setEditing(false);
               }}>
                 <option value="">Choose a recent meal</option>
-                {recent.map((item, index) => <option key={index} value={index}>{item.name}{item.portion ? ` · ${item.portion}` : ''}</option>)}
+                {recent.map((item, index) => <option key={index} value={index}>{item.name}{item.portion ? ` · ${formatMealPortion(item.portion)}` : ''}</option>)}
               </select>
             </label>
           )}

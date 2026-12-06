@@ -1,3 +1,5 @@
+import { currentWeek, dateAt } from './dates.ts';
+import { formatCalories, WORKOUT_CALORIE_NOTE } from './calories.ts';
 import { appStorage } from './deviceData.ts';
 import { useMemo, useState } from 'react';
 import {
@@ -66,7 +68,7 @@ export function completedThisWeek(done: ReturnType<typeof loadDone>, weekStart: 
   return WEEKDAYS.slice(0, todayIndex + 1).flatMap((weekday, index) => {
     const key = `${weekStart}:${index}`;
     if (!done.has(key)) return [];
-    const date = new Date((dayNumber(weekStart) + index) * 86_400_000).toISOString().slice(0, 10);
+    const date = dateAt(dayNumber(weekStart) + index);
     return [done.get(key) ?? { key, date, name: `${weekday} session`, sessionId: '' }];
   });
 }
@@ -77,16 +79,6 @@ function saveJson(key: string, value: unknown): void {
   } catch {
     /* progress just won't persist */
   }
-}
-
-/** Monday of the current week as YYYY-MM-DD, plus today's weekday index (Monday = 0). */
-export function currentWeek(): { weekStart: string; todayIndex: number } {
-  const now = new Date();
-  const todayIndex = (now.getDay() + 6) % 7;
-  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - todayIndex);
-  const mm = String(monday.getMonth() + 1).padStart(2, '0');
-  const dd = String(monday.getDate()).padStart(2, '0');
-  return { weekStart: `${monday.getFullYear()}-${mm}-${dd}`, todayIndex };
 }
 
 export function saveWorkoutSettings(settings: Settings) {
@@ -126,11 +118,11 @@ export function WorkoutSettingsFields({ settings, onChange }: {
   );
 }
 
-export function Workouts({ analysis, weightKg }: { analysis: EligibleResult; weightKg: number }) {
+export function Workouts({ analysis, weightKg, today }: { analysis: EligibleResult; weightKg: number; today: string }) {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [done, setDone] = useState(loadDone);
   const [activeWorkout, setActiveWorkout] = useState<{ dayIndex: number; weekStart: string; session: PlannedSession } | null>(null);
-  const { weekStart, todayIndex } = currentWeek();
+  const { weekStart, todayIndex } = currentWeek(today);
 
   const week = useMemo(
     () =>
@@ -154,7 +146,7 @@ export function Workouts({ analysis, weightKg }: { analysis: EligibleResult; wei
     if (!completed) next.delete(key);
     else next.set(key, {
       key,
-      date: new Date((dayNumber(startDate) + dayIndex) * 86_400_000).toISOString().slice(0, 10),
+      date: dateAt(dayNumber(startDate) + dayIndex),
       sessionId: session.sessionId,
       name: session.name,
     });
@@ -187,10 +179,11 @@ export function Workouts({ analysis, weightKg }: { analysis: EligibleResult; wei
             <p className="label">Planned training</p>
           </div>
           <div className="stat">
-            <div className="value">~{summary.totalKcal} kcal</div>
+            <div className="value">~{formatCalories(summary.totalKcal)} kcal</div>
             <p className="label">Estimated burn</p>
           </div>
         </div>
+        <p className="hint">{WORKOUT_CALORIE_NOTE}</p>
         <WeekBars
           days={week.days.map(
             (d, i): WeekDay => ({
@@ -223,7 +216,7 @@ export function Workouts({ analysis, weightKg }: { analysis: EligibleResult; wei
               )}
               {WEEKDAYS[i]}
               {isToday && <span className="badge healthy">Today</span>}
-              {session && <span className="kcal">{session.minutes} min, about {session.kcal} kcal</span>}
+              {session && <span className="kcal">{session.minutes} min, about {formatCalories(session.kcal)} kcal</span>}
             </h2>
             {!session ? (
               <p className="hint">Rest day. Light walking and good sleep help recovery.</p>

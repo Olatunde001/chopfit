@@ -276,7 +276,7 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     assert.deepEqual(snapshot.data, {});
     await accountPage.close();
 
-    const page = await browser.newPage({ timezoneId: 'UTC', viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    const page = await browser.newPage({ timezoneId: 'Africa/Lagos', viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(5000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -299,9 +299,28 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     for (const [field, value] of Object.entries({ age: '30', height: '170', weight: '75', target: '70' })) {
       await page.locator(`#${field}`).fill(value);
     }
+    await page.getByLabel('Weight-loss pace').selectOption('0.5');
     await page.getByRole('button', { name: 'Analyse my weight' }).click();
+    const todayOverview = page.locator('#today-plan');
+    await todayOverview.getByText('Sun, Nov 29', { exact: true }).waitFor();
+    await todayOverview.getByText('Remaining today', { exact: true }).waitFor();
+    assert.equal(await todayOverview.getByText('1,515 kcal', { exact: true }).count(), 2);
+    await page.getByText('Goal, BMI and calorie breakdown', { exact: true }).click();
+    await page.getByText('Resting (BMR)', { exact: false }).waitFor();
+    await page.getByText('Maintenance (TDEE)', { exact: false }).waitFor();
+    await page.getByText(/Daily deficit of 550 kcal/).waitFor();
     await page.getByRole('button', { name: 'See today’s meals' }).click();
     await page.getByRole('heading', { name: 'Your meal plan' }).waitFor();
+    const dayPills = page.getByRole('group', { name: 'Day', exact: true });
+    assert.equal(await dayPills.getByRole('button', { pressed: true }).innerText(), 'Today · Sun, Nov 29');
+    await page.getByRole('group', { name: 'Cooking oil' }).getByRole('button', { name: 'Light' }).click();
+    await page.getByRole('status').filter({ hasText: /Cooking oil updated.*Planned total is/ }).waitFor();
+    await page.getByRole('tabpanel', { name: 'Meals' }).getByLabel(/Protein with lunch and dinner/).selectOption('turkey');
+    await page.getByRole('status').filter({ hasText: /Protein updated.*Planned total is/ }).waitFor();
+    await page.getByRole('button', { name: 'Next week' }).click();
+    assert.equal(await dayPills.getByRole('button', { pressed: true }).innerText(), 'Mon, Nov 30');
+    await page.getByRole('button', { name: 'This week' }).click();
+    assert.equal(await dayPills.getByRole('button', { pressed: true }).innerText(), 'Today · Sun, Nov 29');
     await page.getByRole('button', { name: 'Shopping list', exact: true }).click();
     assert.equal(await page.locator('#meal-shopping').evaluate((list) => list.open), true);
     await page.getByRole('button', { name: 'Log a meal manually' }).click();
@@ -424,6 +443,20 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     assert.ok(backup.data['fitplan.workout.done.v1']);
     assert.ok(backup.data['fitplan.profile.v1']);
     assert.equal(backup.data['fitplan.session.v1'], undefined);
+    await openTab('Plan');
+    await todayOverview.getByText('Remaining today', { exact: true }).waitFor();
+    assert.equal(await todayOverview.getByText('Unknown', { exact: true }).count(), 1);
+    assert.match(await todayOverview.locator('.today-target').innerText(), /1,515/);
+    await openTab('Meals');
+    // Monday starts at 23:00 UTC in Lagos.
+    await page.clock.setSystemTime(new Date('2026-11-29T23:01:00Z'));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await dayPills.getByRole('button', { name: 'Today · Mon, Nov 30', pressed: true }).waitFor();
+    await openTab('Progress');
+    assert.equal(await page.locator('#log-date').inputValue(), '2026-11-30');
+    assert.equal(await page.locator('#log-date').getAttribute('max'), '2026-11-30');
+    await openTab('Plan');
+    await todayOverview.getByText('Mon, Nov 30', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
 
     const stalledPage = await browser.newPage();

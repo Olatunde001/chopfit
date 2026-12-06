@@ -1,3 +1,4 @@
+import { formatCalories } from './calories.ts';
 import type { CSSProperties } from 'react';
 import { Icon, type IconName } from './icons.tsx';
 
@@ -114,19 +115,19 @@ export function WeightRange({ currentKg, targetKg, minKg, maxKg }: WeightRangePr
 export function EnergyBars({ bmr, maintenance, target }: { bmr: number; maintenance: number; target: number }) {
   const max = Math.max(bmr, maintenance, target);
   const rows = [
-    { label: 'Resting', note: 'burned at rest', value: bmr, tone: 'indigo' },
-    { label: 'Maintenance', note: 'keeps your weight steady', value: maintenance, tone: 'sun' },
-    { label: 'Your daily target', note: 'what this plan asks for', value: target, tone: 'brand' },
+    { label: 'Resting (BMR)', note: 'burned at rest', value: bmr, tone: 'indigo' },
+    { label: 'Maintenance (TDEE)', note: 'keeps your weight steady', value: maintenance, tone: 'sun' },
+    { label: 'Daily calorie target', note: 'what this plan asks for', value: target, tone: 'brand' },
   ];
   return (
-    <div className="ebars" role="img" aria-label={`Resting ${bmr} kcal, maintenance ${maintenance} kcal, your daily target ${target} kcal.`}>
+    <div className="ebars" role="img" aria-label={`Resting ${formatCalories(bmr)} kcal, maintenance ${formatCalories(maintenance)} kcal, your daily target ${formatCalories(target)} kcal.`}>
       {rows.map((r, i) => (
         <div className="ebar" key={r.label}>
           <div className="ebar-head">
             <span>
               {r.label} <small>{r.note}</small>
             </span>
-            <strong>{r.value} kcal</strong>
+            <strong>{formatCalories(r.value)} kcal</strong>
           </div>
           <div className="ebar-track">
             <span className={`ebar-fill t-${r.tone}`} style={vars({ width: `${(r.value / max) * 100}%`, '--i': i })} />
@@ -159,11 +160,11 @@ export function CalorieRing({ slices, total, target }: { slices: RingSlice[]; to
     offset += share * C;
     return seg;
   });
-  const summary = slices.map((s) => `${s.label} ${s.kcal} kcal`).join(', ');
+  const summary = slices.map((s) => `${s.label} ${formatCalories(s.kcal)} kcal`).join(', ');
 
   return (
     <div className="ringrow">
-      <svg className="ring" viewBox="0 0 140 140" role="img" aria-label={`${total} kcal planned of ${target} kcal. ${summary}.`}>
+      <svg className="ring" viewBox="0 0 140 140" role="img" aria-label={`${formatCalories(total)} kcal planned of ${formatCalories(target)} kcal. ${summary}.`}>
         <circle className="ring-track" cx="70" cy="70" r={R} />
         <g transform="rotate(-90 70 70)">
           {segs.map((s, i) => (
@@ -179,7 +180,7 @@ export function CalorieRing({ slices, total, target }: { slices: RingSlice[]; to
             />
           ))}
         </g>
-        <text className="ring-num" x="70" y="68" textAnchor="middle">{total}</text>
+        <text className="ring-num" x="70" y="68" textAnchor="middle">{formatCalories(total)}</text>
         <text className="ring-sub" x="70" y="85" textAnchor="middle">kcal planned</text>
       </svg>
       <ul className="legend">
@@ -188,7 +189,7 @@ export function CalorieRing({ slices, total, target }: { slices: RingSlice[]; to
             <span className="swatch" style={{ background: s.color }} />
             <Icon name={s.icon} size={18} />
             <span>{s.label}</span>
-            <strong>{s.kcal}</strong>
+            <strong>{formatCalories(s.kcal)}</strong>
           </li>
         ))}
       </ul>
