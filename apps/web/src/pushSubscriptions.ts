@@ -44,7 +44,17 @@ declare global {
 let initialization: Promise<OneSignal> | undefined;
 
 export function loadOneSignal() {
-  initialization ??= new Promise<OneSignal>((resolve, reject) => {
+  initialization ??= fetch('/api/account?pushConfig=1').then(async (response) => {
+    if (!response.ok) throw new Error('Could not load notification settings.');
+    const { appId } = await response.json();
+    if (!appId) throw new Error('Notifications are still being set up for this address.');
+    return initializeSdk(appId);
+  });
+  return initialization;
+}
+
+function initializeSdk(appId: string) {
+  return new Promise<OneSignal>((resolve, reject) => {
     if (!('serviceWorker' in navigator)) {
       reject(new Error('Service workers are unavailable.'));
       return;
@@ -60,7 +70,7 @@ export function loadOneSignal() {
     window.OneSignalDeferred ??= [];
     window.OneSignalDeferred.push((sdk) => {
       sdk.init({
-        appId: 'cbd56383-ebf1-4245-8bfa-e8e62bb47321',
+        appId,
         autoResubscribe: false,
         notificationClickHandlerMatch: 'origin',
         notificationClickHandlerAction: 'focus',
@@ -69,5 +79,4 @@ export function loadOneSignal() {
     });
     document.head.append(script);
   });
-  return initialization;
 }

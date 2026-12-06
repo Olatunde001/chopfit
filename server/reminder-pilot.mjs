@@ -1,4 +1,4 @@
-import { sendReminder, verifyPushSubscription } from './push.mjs';
+import { sendReminder, verifyPushSubscription, pushConfig, sendingOrigins, legacyPushOrigin } from './push.mjs';
 
 const DAY = 86_400_000;
 const messages = {
@@ -16,7 +16,7 @@ export function dueMilestone(lastOpened, lastSent, now) {
 }
 
 export function pilotReady() {
-  return Boolean(process.env.CRON_SECRET?.trim() && process.env.ONESIGNAL_APP_API_KEY?.trim());
+  return Boolean(process.env.CRON_SECRET?.trim() && sendingOrigins().length);
 }
 
 let schemaReady;
@@ -45,15 +45,17 @@ function ensureTable(sql) {
         ALTER TABLE chopfit.reminder_pilot ADD COLUMN enabled boolean NOT NULL DEFAULT true;
       END IF;
       ALTER TABLE chopfit.reminder_pilot ADD COLUMN IF NOT EXISTS last_attempt_at timestamptz;
+      ALTER TABLE chopfit.reminder_pilot ADD COLUMN IF NOT EXISTS push_origin text NOT NULL DEFAULT 'https://chopfit-site.vercel.app';
       CREATE UNIQUE INDEX IF NOT EXISTS reminder_subscription_unique ON chopfit.reminder_pilot (subscription_id);
     END $$`.catch((error) => { schemaReady = undefined; throw error; });
   return schemaReady;
 }
 
-export async function reminderPreference(sql, accountId, req, res) {
+export async function reminderPreference(sql, accountId, origin, req, res) {
   const action = req.method === 'GET' ? 'status' : req.body?.action;
   if (!['status', 'attach', 'enable', 'disable', 'activity'].includes(action)) return res.status(400).end();
-  const ready = pilotReady();
+  const config = pushConfig(origin);
+  const ready = pilotReady() && Boolean(config?.key);
   await ensureTable(sql);
   if (action === 'activity') {
     await sql`UPDATE chopfit.reminder_pilot SET last_opened_at = now(), last_sent_day = 0
@@ -65,23 +67,29 @@ export async function reminderPreference(sql, accountId, req, res) {
       ON CONFLICT (account_id) DO UPDATE SET enabled = false, subscription_id = NULL`;
     return res.status(200).json({ ready, enabled: false, subscriptionId: null });
   }
-  const [current] = await sql`SELECT enabled, subscription_id FROM chopfit.reminder_pilot WHERE account_id = ${accountId}`;
-  if (action === 'status' || (action === 'attach' && current?.enabled === false)) {
-    return res.status(200).json({ ready, enabled: current?.enabled ?? true, subscriptionId: current?.subscription_id ?? null });
+  const [current] = await sql`SELECT enabled, subscription_id, push_origin FROM chopfit.reminder_pilot WHERE account_id = ${accountId}`;
+  const canAttach = !(origin === legacyPushOrigin && current?.push_origin !== legacyPushOrigin && current?.subscription_id);
+  if (action === 'status' || (action === 'attach' && (current?.enabled === false || !canAttach))) {
+    return res.status(200).json({
+      ready, enabled: current?.enabled ?? true, canAttach,
+      subscriptionId: current?.push_origin === origin ? current.subscription_id : null,
+    });
   }
   if (!ready) return res.status(503).json({ error: 'The daily reminder job is unavailable.' });
-  if (current?.enabled && current.subscription_id === req.body?.subscriptionId) {
+  if (current?.enabled && current.push_origin === origin && current.subscription_id === req.body?.subscriptionId) {
     return res.status(200).json({ ready, enabled: true, subscriptionId: current.subscription_id });
   }
-  if (!await verifyPushSubscription(req.body)) {
+  if (!await verifyPushSubscription(config, req.body)) {
     return res.status(409).json({ error: 'The device subscription is still syncing. Try again in a moment.' });
   }
   try {
-    const [saved] = await sql`INSERT INTO chopfit.reminder_pilot (account_id, subscription_id)
-      VALUES (${accountId}, ${req.body.subscriptionId})
-      ON CONFLICT (account_id) DO UPDATE SET enabled = true, subscription_id = EXCLUDED.subscription_id,
+    const [saved] = await sql`INSERT INTO chopfit.reminder_pilot (account_id, subscription_id, push_origin)
+      VALUES (${accountId}, ${req.body.subscriptionId}, ${origin})
+      ON CONFLICT (account_id) DO UPDATE SET enabled = true, subscription_id = EXCLUDED.subscription_id, push_origin = EXCLUDED.push_origin,
         last_opened_at = now(), last_sent_day = 0, last_attempt_at = NULL
-      WHERE chopfit.reminder_pilot.enabled OR ${action === 'enable'}
+      WHERE (${action === 'enable'} OR chopfit.reminder_pilot.enabled)
+        AND (${action === 'enable'} OR EXCLUDED.push_origin <> ${legacyPushOrigin}
+          OR chopfit.reminder_pilot.push_origin = EXCLUDED.push_origin OR chopfit.reminder_pilot.subscription_id IS NULL)
       RETURNING enabled, subscription_id`;
     return res.status(200).json({ ready, enabled: saved?.enabled ?? false, subscriptionId: saved?.subscription_id ?? null });
   } catch (error) {
@@ -93,10 +101,10 @@ export async function reminderPreference(sql, accountId, req, res) {
 export async function runReminderPilot(sql, now = Date.now()) {
   await ensureTable(sql);
   const rows = await sql`
-    SELECT pilot.account_id, pilot.subscription_id, pilot.last_opened_at::text AS last_opened, pilot.last_sent_day
+    SELECT pilot.account_id, pilot.subscription_id, pilot.push_origin, pilot.last_opened_at::text AS last_opened, pilot.last_sent_day
     FROM chopfit.reminder_pilot AS pilot
     JOIN neon_auth."user" AS account ON account.id = pilot.account_id
-    WHERE pilot.enabled AND pilot.subscription_id IS NOT NULL AND pilot.last_sent_day < 28
+    WHERE pilot.push_origin = ANY(${sendingOrigins()}::text[]) AND pilot.enabled AND pilot.subscription_id IS NOT NULL AND pilot.last_sent_day < 28
       AND pilot.last_opened_at <= ${new Date(now).toISOString()}::timestamptz -
         make_interval(days => CASE pilot.last_sent_day WHEN 0 THEN 2 WHEN 2 THEN 5 WHEN 5 THEN 7 WHEN 7 THEN 14 ELSE 28 END)
       AND COALESCE(to_jsonb(account)->>'emailVerified', to_jsonb(account)->>'email_verified') = 'true'
@@ -116,7 +124,7 @@ export async function runReminderPilot(sql, now = Date.now()) {
             AND (last_attempt_at IS NULL OR last_attempt_at < now() - interval '5 minutes')
           RETURNING account_id`;
         if (!claimed) return;
-        const accepted = await sendReminder({
+        const accepted = await sendReminder(pushConfig(row.push_origin), {
           subscriptionId: row.subscription_id,
           message: messages[day],
           destination: destinations[day],

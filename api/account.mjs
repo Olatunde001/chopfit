@@ -1,6 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
+import { pushConfig } from '../server/push.mjs';
 import { reminderPreference } from '../server/reminder-pilot.mjs';
 import { authUrl, firstPartyCookie, neonCookies, providerHeaders, requestOrigin } from '../server/neon-auth.mjs';
 const databaseUrl = process.env.DATABASE_URL;
@@ -28,6 +29,9 @@ async function database() {
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (!authUrl || !databaseUrl) return res.status(503).json({ error: 'Accounts are unavailable.' });
+  if (req.method === 'GET' && req.query?.pushConfig === '1') {
+    return res.status(200).json({ appId: pushConfig(requestOrigin(req))?.appId ?? null });
+  }
   if (req.method === 'GET' && req.query?.config === '1') return res.status(200).json({ authUrl: '/api/auth' });
   const reminderPilot = ['GET', 'POST'].includes(req.method) && req.query?.reminderPilot === '1';
   if (req.method !== 'GET' && req.method !== 'PUT' && req.method !== 'DELETE' && !reminderPilot) return res.status(405).end();
@@ -66,7 +70,7 @@ export default async function handler(req, res) {
     if (reminderPilot) {
       if (user.verified !== 'true') return res.status(403).json({ error: 'Verify your email to use inactivity reminders.' });
       await database();
-      return await reminderPreference(sql, accountId, req, res);
+      return await reminderPreference(sql, accountId, requestOrigin(req), req, res);
     }
     await database();
     if (req.method === 'DELETE') {

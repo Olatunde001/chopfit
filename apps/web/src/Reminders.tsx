@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { loadOneSignal, needsHomeScreenForPush } from './pushSubscriptions.ts';
 
-type Schedule = { ready: boolean; enabled: boolean; subscriptionId: string | null };
+type Schedule = { ready: boolean; enabled: boolean; canAttach?: boolean; subscriptionId: string | null };
 type PushSdk = Awaited<ReturnType<typeof loadOneSignal>>;
 
 async function reminderRequest(body?: object, signal?: AbortSignal): Promise<Schedule> {
@@ -51,7 +51,7 @@ export function Reminders() {
       setSdk(() => client);
       update();
     }).catch(() => {
-      if (active) setError('Could not load notifications. Reopen ChopFit to try again.');
+      if (active) setError('Notifications could not start on this address.');
     });
     return () => {
       active = false;
@@ -60,7 +60,7 @@ export function Reminders() {
   }, [needsHomeScreen]);
 
   useEffect(() => {
-    if (!schedule?.ready || !schedule.enabled || !sdk || !subscriptionId || schedule.subscriptionId === subscriptionId || busy) return;
+    if (!schedule?.ready || !schedule.enabled || schedule.canAttach === false || !sdk || !subscriptionId || schedule.subscriptionId === subscriptionId || busy) return;
     const controller = new AbortController();
     reminderRequest({
       action: 'attach',
@@ -111,7 +111,8 @@ export function Reminders() {
         setAttempt((value) => value + 1);
       }}>Retry loading reminders</button>}
       {schedule && !schedule.ready && <p className="hint">Inactivity reminders are temporarily unavailable.</p>}
-      {schedule?.ready && (
+      {schedule?.ready && schedule.canAttach === false && <p className="hint">Manage reminders on www.chopfit.com.ng.</p>}
+      {schedule?.ready && schedule.canAttach !== false && (
         <button className="secondary" type="button" onClick={changeReminders}
           disabled={busy || (!schedule.subscriptionId && !sdk)}>
           {busy ? 'Updating reminders…' : schedule.enabled && schedule.subscriptionId

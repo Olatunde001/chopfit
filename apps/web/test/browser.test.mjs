@@ -97,6 +97,9 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
       }
       return route.fulfill({ json: reminderState });
     });
+    await accountPage.route('**/api/account?pushConfig=1', (route) => route.fulfill({
+      json: { appId: 'cbd56383-ebf1-4245-8bfa-e8e62bb47321' },
+    }));
     await accountPage.route('https://cdn.onesignal.com/**', (route) => route.fulfill({
       contentType: 'text/javascript',
       body: `
