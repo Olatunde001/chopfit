@@ -247,6 +247,18 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await scanner.getByLabel('Save as').selectOption('breakfast');
     await scanner.getByText('The rice may contain cooking oil.').waitFor();
     await scanner.getByText('Estimated total: 310 kcal').waitFor();
+    await scanner.getByRole('checkbox', { name: 'Replace today’s breakfast log' }).check();
+    const syncedNutrition = accountPage.waitForResponse((response) => {
+      const request = response.request();
+      if (new URL(response.url()).pathname !== '/api/account' || request.method() !== 'PUT') return false;
+      const logged = JSON.parse(request.postDataJSON().data['fitplan.meal.checkins.v1'] ?? '{}');
+      return Object.values(logged).some((meal) => meal.kcal === 310 && meal.macros);
+    });
+    await scanner.getByRole('button', { name: 'Save meal log' }).click();
+    await syncedNutrition;
+    const completeLog = Object.values(JSON.parse(snapshot.data['fitplan.meal.checkins.v1']))[0];
+    assert.deepEqual(completeLog.macros, { protein_g: 7, carbs_g: 48, fat_g: 10 });
+
     await scanner.getByRole('combobox', { name: /^Scan mode/ }).selectOption('accurate');
     await scanner.getByRole('button', { name: 'Analyse photo' }).click();
     await scanner.getByRole('checkbox', { name: 'Replace today’s breakfast log' }).check();
@@ -260,8 +272,14 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await customFood.getByLabel('Food name').fill('Spiced tea with milk');
     await customFood.getByRole('textbox', { name: 'Portion (optional)', exact: true }).fill('one mug');
     await scanner.getByText(/Total calories unknown.*586 kcal/).waitFor();
+    const syncedManualLog = accountPage.waitForResponse((response) => {
+      const request = response.request();
+      if (new URL(response.url()).pathname !== '/api/account' || request.method() !== 'PUT') return false;
+      return request.postDataJSON().data['fitplan.meal.checkins.v1']?.includes('Spiced tea with milk');
+    });
     await scanner.getByRole('button', { name: 'Save meal log' }).click();
     await scanner.getByText('Today’s breakfast log was replaced.').waitFor();
+    await syncedManualLog;
     await accountPage.getByRole('tab', { name: 'Profile' }).click();
     await accountPage.getByText('Saved to your account.', { exact: true }).waitFor();
     assert.equal(scanRequests, 3);
@@ -273,6 +291,7 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     assert.match(Object.values(savedMeals)[0].name, /Spiced tea with milk/);
     assert.match(Object.values(savedMeals)[0].portion, /one mug.*Total calories unknown/);
     assert.equal(Object.values(savedMeals)[0].kcal, undefined);
+    assert.equal(Object.values(savedMeals)[0].macros, undefined);
 
     await accountPage.getByRole('button', { name: 'Delete account and data' }).click();
     await accountPage.getByRole('heading', { name: 'Permanently delete your account?' }).waitFor();

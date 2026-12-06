@@ -49,9 +49,10 @@ export class ScanFailure extends Error {
 }
 
 export function scanModels() {
+  const accurate = process.env.GEMINI_MEAL_SCAN_ACCURATE_MODEL?.trim();
   return {
     fast: process.env.GEMINI_MEAL_SCAN_FAST_MODEL?.trim() || process.env.GEMINI_MEAL_SCAN_MODEL?.trim() || fastDefault,
-    accurate: process.env.GEMINI_MEAL_SCAN_ACCURATE_MODEL?.trim() || accurateDefault,
+    accurate: accurate?.toLowerCase() === 'off' ? undefined : accurate || accurateDefault,
     fastFallback: process.env.GEMINI_MEAL_SCAN_FAST_FALLBACK_MODEL?.trim() || undefined,
   };
 }
@@ -123,6 +124,7 @@ export function parseScanResponse(result) {
 
 export async function requestMealScan(image, mode) {
   const models = scanModels();
+  if (!models[mode]) throw new ScanFailure('GEMINI_ACCESS', 'This scan mode is unavailable. Choose Fast scan.');
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
   const deadline = Date.now() + 26_000;
   function generate(model) {
@@ -133,7 +135,7 @@ export async function requestMealScan(image, mode) {
         systemInstruction: instruction,
         responseMimeType: 'application/json',
         responseJsonSchema: schema,
-        maxOutputTokens: 4096,
+        maxOutputTokens: mode === 'fast' ? 4096 : 8192,
         httpOptions: { timeout: Math.max(1, deadline - Date.now()), retryOptions: { attempts: 1 } },
         ...(mode === 'fast' && /^gemini-3\.1-flash-lite(?:-preview)?$/.test(model)
           ? { thinkingConfig: { thinkingLevel: 'MINIMAL' } } : {}),

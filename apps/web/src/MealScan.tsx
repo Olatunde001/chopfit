@@ -1,31 +1,26 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { FOODS, getFood, kcalForGrams, type MealSlot } from '@mealprep/core';
+import {
+  FOODS, getFood, kcalForGrams,
+  type MealMacros, type MealScanItem, type MealScanMode, type MealScanOilLevel, type MealScanResult, type MealSlot,
+} from '@mealprep/core';
 import { formatCalories } from './calories.ts';
 import type { MealCheckIn } from './mealCheckIns.ts';
 
 const SLOTS: MealSlot[] = ['breakfast', 'lunch', 'snack', 'dinner'];
 const OIL_LEVELS = ['none', 'light', 'regular', 'heavy'] as const;
 const MAX_BASE64_LENGTH = 4 * Math.floor(1024 * 1024 / 3);
-type Oil = typeof OIL_LEVELS[number];
-type Mode = 'fast' | 'accurate';
-type Nutrition = { calories: number; protein_g: number; carbs_g: number; fat_g: number };
-type EstimateItem = Nutrition & { name: string; portion_label: string; estimated_grams: number; oil_level: Oil };
-type Estimate = {
-  meal_name: string;
-  confidence: 'high' | 'medium' | 'low';
-  oil_assumption: 'light' | 'regular' | 'heavy' | 'mixed';
-  hidden_oil_warning: string;
-  items: EstimateItem[];
-};
+type Nutrition = MealMacros & { calories: number };
+const roundMacro = (grams: number) => Math.round(grams * 10) / 10;
+
 type DraftItem = {
   id: string;
   name: string;
   portion: string;
   grams: string;
-  oil: Oil;
+  oil: MealScanOilLevel;
   calories: string;
   libraryId?: string;
-  original?: EstimateItem;
+  original?: MealScanItem;
 };
 
 async function preparePhoto(file: File) {
@@ -93,8 +88,8 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
 }) {
   const [config, setConfig] = useState<{ enabled: boolean; accurateEnabled?: boolean }>();
   const [file, setFile] = useState<File>();
-  const [mode, setMode] = useState<Mode>('fast');
-  const [estimate, setEstimate] = useState<Estimate>();
+  const [mode, setMode] = useState<MealScanMode>('fast');
+  const [estimate, setEstimate] = useState<MealScanResult>();
   const [items, setItems] = useState<DraftItem[]>();
   const [slot, setSlot] = useState<MealSlot>('lunch');
   const [busy, setBusy] = useState(false);
@@ -148,7 +143,7 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
       if (!data.items.length && items?.length) {
         throw new Error('No clear food items were found. Your previous review is still available.');
       }
-      const scanned: Estimate = data;
+      const scanned: MealScanResult = data;
       setEstimate(scanned);
       setItems(scanned.items.map((item) => ({
         id: crypto.randomUUID(), name: item.name, portion: item.portion_label, grams: String(item.estimated_grams),
@@ -193,6 +188,11 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
       name: items.map((item) => item.name.trim()).join(' + '),
       portion: details.join(' · '),
       ...(!missingCalories ? { kcal: totals.calories } : {}),
+      ...(!hasManualItems ? { macros: {
+        protein_g: roundMacro(totals.protein_g),
+        carbs_g: roundMacro(totals.carbs_g),
+        fat_g: roundMacro(totals.fat_g),
+      } } : {}),
     })) {
       setError('Could not save the meal. Your review is still here.');
       return;
@@ -220,7 +220,7 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
         <p className="hint">ChopFit sends a compressed photo to Google Gemini when you tap Analyse photo. Review the estimate before saving.</p>
         {config.accurateEnabled && (
           <label>Scan mode
-            <select value={mode} disabled={busy} onChange={(event) => setMode(event.target.value as Mode)}>
+            <select value={mode} disabled={busy} onChange={(event) => setMode(event.target.value as MealScanMode)}>
               <option value="fast">Fast (default)</option>
               <option value="accurate">Accurate (slower, for mixed plates)</option>
             </select>
@@ -250,7 +250,7 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
                   <p className="hint">Estimated serving: {item.original.portion_label} ({item.original.estimated_grams} g)</p>
                   <label>Portion (g)<input required type="number" min="1" max="3000" step="1" value={item.grams} onChange={(event) => update(item.id, { grams: event.target.value })} /></label>
                   <label>Cooking oil
-                    <select value={item.oil} onChange={(event) => update(item.id, { oil: event.target.value as Oil })}>
+                    <select value={item.oil} onChange={(event) => update(item.id, { oil: event.target.value as MealScanOilLevel })}>
                       {OIL_LEVELS.map((oil) => <option key={oil} value={oil}>{oil[0].toUpperCase() + oil.slice(1)}</option>)}
                     </select>
                   </label>
@@ -273,7 +273,7 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
                   </label>
                   <label>Portion (g)<input required type="number" min="1" max="3000" step="1" value={item.grams} onChange={(event) => update(item.id, { grams: event.target.value })} /></label>
                   <label>Cooking oil
-                    <select value={item.oil} onChange={(event) => update(item.id, { oil: event.target.value as Oil })}>
+                    <select value={item.oil} onChange={(event) => update(item.id, { oil: event.target.value as MealScanOilLevel })}>
                       <option value="light">Light</option>
                       <option value="regular">Regular</option>
                     </select>
@@ -313,7 +313,7 @@ export function MealScan({ save, hasMeal, onVerifyEmail }: {
                 ? ` ${formatCalories(totals.calories)} kcal estimated for foods with a value.` : ''}</p>
               : <p><strong>Estimated total: {formatCalories(totals.calories)} kcal</strong></p>)}
             {isValid && hasScannedItems && (
-              <p>{hasManualItems ? 'Scanned foods: ' : ''}Protein {totals.protein_g.toFixed(1)} g · Carbs {totals.carbs_g.toFixed(1)} g · Fat {totals.fat_g.toFixed(1)} g</p>
+              <p>{hasManualItems ? 'Scanned foods: ' : ''}Protein {roundMacro(totals.protein_g).toFixed(1)} g · Carbs {roundMacro(totals.carbs_g).toFixed(1)} g · Fat {roundMacro(totals.fat_g).toFixed(1)} g</p>
             )}
           </div>
           <label>Save as

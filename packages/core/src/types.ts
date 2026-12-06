@@ -77,3 +77,31 @@ export interface AnalyseOptions {
   /** Requested loss rate. Omit for the automatic pace. */
   weeklyLossKg?: number;
 }
+
+export type MealScanMode = 'fast' | 'accurate';
+export type MealScanOilLevel = 'none' | 'light' | 'regular' | 'heavy';
+
+export interface MealMacros {
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+}
+
+export interface MealScanItem extends MealMacros {
+  name: string;
+  portion_label: string;
+  estimated_grams: number;
+  calories: number;
+  oil_level: MealScanOilLevel;
+}
+
+export interface MealScanResult {
+  mode: MealScanMode;
+  meal_name: string;
+  confidence: 'high' | 'medium' | 'low';
+  oil_assumption: 'light' | 'regular' | 'heavy' | 'mixed';
+  hidden_oil_warning: string;
+  items: MealScanItem[];
+  total_calories: number;
+  macros: MealMacros;
+}

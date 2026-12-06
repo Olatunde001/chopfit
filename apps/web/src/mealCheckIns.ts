@@ -1,6 +1,6 @@
 import { formatCalories } from './calories.ts';
 import { appStorage } from './deviceData.ts';
-import type { MealSlot } from '@mealprep/core';
+import type { MealMacros, MealSlot } from '@mealprep/core';
 
 const STORAGE_KEY = 'fitplan.meal.checkins.v1';
 
@@ -8,6 +8,8 @@ export interface MealCheckIn {
   name: string;
   portion?: string;
   kcal?: number;
+  /** Reviewed whole-meal macros, when available for every item. */
+  macros?: MealMacros;
   suggestion?: { templateId: string; multiplier: string };
   libraryPortion?: { foodId: string; grams: number };
 }

@@ -20,7 +20,8 @@ Set `GEMINI_API_KEY` in the Vercel server environment. Fast scan defaults to
 `gemini-3.1-flash-lite` and Accurate scan defaults to `gemini-3.8-flash`.
 Model IDs can be overridden with `GEMINI_MEAL_SCAN_FAST_MODEL` and
 `GEMINI_MEAL_SCAN_ACCURATE_MODEL`. The previous `GEMINI_MEAL_SCAN_MODEL`
-setting is still accepted for Fast when its new override is unset. Optionally
+setting is still accepted for Fast when its new override is unset. Set the
+Accurate model override to `off` to disable that mode. Optionally
 set `GEMINI_MEAL_SCAN_FAST_FALLBACK_MODEL` to another low-cost model for a
 model-not-found response. Accurate scans run only when selected by the user.
 
