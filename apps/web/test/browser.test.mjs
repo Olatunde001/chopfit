@@ -392,6 +392,15 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     assert.equal(await page.getByLabel('Portion', { exact: true }).inputValue(), '180');
     await page.getByRole('button', { name: 'Close meal editor' }).click();
     await openTab('Workouts');
+    await page.getByRole('button', { name: "Start Friday's workout" }).click();
+    const lungePlayer = page.getByRole('dialog');
+    await lungePlayer.getByRole('button', { name: 'Next exercise' }).click();
+    await lungePlayer.getByRole('heading', { name: 'Reverse lunge' }).waitFor();
+    const lungeGuide = lungePlayer.locator('.exercise-demo');
+    assert.equal(await lungeGuide.getByText(/bend both knees under control/).count(), 1);
+    assert.equal(await lungeGuide.getByText(/alternate legs/i).count(), 1);
+    await page.keyboard.press('Escape');
+    await lungePlayer.getByRole('button', { name: 'End workout', exact: true }).click();
     const monday = page.locator('#panel-workouts section').filter({ has: page.getByRole('heading', { name: /^Monday/ }) });
     const workout = await monday.locator('.meal-name').evaluate((node) => node.firstChild.textContent.trim());
     await monday.getByText(/^Preview .* exercises$/).click();
