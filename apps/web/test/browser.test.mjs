@@ -409,6 +409,10 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     const squatTip = /^(Tip: )?Chest up, knees track over toes\.$/;
     assert.equal(await monday.getByText(squatTip).count(), 1);
 
+    await page.evaluate(() => {
+      window.timerSpeech = [];
+      window.speechSynthesis.speak = (utterance) => window.timerSpeech.push(utterance.text);
+    });
     const startWorkout = monday.getByRole('button', { name: "Start Monday's workout" });
     await startWorkout.click();
     const player = page.getByRole('dialog');
@@ -419,7 +423,16 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await player.getByRole('button', { name: 'Pause timer' }).click();
     assert.match(await timer.innerText(), /^4:[45]\d$/);
     await player.getByRole('button', { name: 'Resume timer' }).click();
-    await page.clock.fastForward(300_000);
+    const secondsAfterResume = await timer.innerText().then((value) => {
+      const [minutes, seconds] = value.split(':').map(Number);
+      return minutes * 60 + seconds;
+    });
+    await page.clock.fastForward((secondsAfterResume - 10) * 1000);
+    assert.equal(await timer.innerText(), '0:10');
+    for (let second = 9; second >= 0; second -= 1) await page.clock.fastForward(1000);
+    assert.deepEqual(await page.evaluate(() => window.timerSpeech), [
+      'Timer started.', 'Timer resumed.', '10', '9', '8', '7', '6', '5', '4', '3', '2', '1', 'Time is up.',
+    ]);
     await player.getByText('Time is up.', { exact: true }).waitFor();
 
     await player.getByRole('button', { name: 'Next exercise' }).click();
@@ -428,6 +441,11 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await player.getByRole('button', { name: 'Finish set' }).click();
     await player.getByRole('heading', { name: 'Rest between sets' }).waitFor();
     assert.equal(await timer.innerText(), '1:00');
+    await player.getByRole('button', { name: 'Start timer' }).click();
+    assert.equal(await page.evaluate(() => window.timerSpeech.at(-1)), 'Rest starts now.');
+    await player.getByRole('button', { name: 'Pause timer' }).click();
+    await page.clock.fastForward(60_000);
+    assert.equal(await page.evaluate(() => window.timerSpeech.at(-1)), 'Rest starts now.');
     await page.keyboard.press('Escape');
     await player.getByRole('heading', { name: 'End this workout?' }).waitFor();
     await player.getByRole('button', { name: 'Keep going' }).click();

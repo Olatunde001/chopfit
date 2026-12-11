@@ -4,6 +4,19 @@ import { ExerciseDemo } from './ExerciseDemo.tsx';
 
 const REST_SECONDS = 60;
 
+function stopTimerVoice() {
+  window.speechSynthesis?.cancel();
+}
+
+function speakTimer(text: string) {
+  if (!window.speechSynthesis || typeof SpeechSynthesisUtterance !== 'function') return;
+  // Drop unfinished speech so a slow voice never reads a stale countdown.
+  stopTimerVoice();
+  const cue = new SpeechSynthesisUtterance(text);
+  cue.rate = 1.1;
+  window.speechSynthesis.speak(cue);
+}
+
 export function WorkoutPlayer({ session, onClose, onComplete }: {
   session: PlannedSession;
   onClose: () => void;
@@ -11,6 +24,7 @@ export function WorkoutPlayer({ session, onClose, onComplete }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const lastSpokenSecond = useRef<number | null>(null);
   const [exerciseIndex, setExerciseIndex] = useState(0);
   const [setNumber, setSetNumber] = useState(1);
   const [resting, setResting] = useState(false);
@@ -32,24 +46,35 @@ export function WorkoutPlayer({ session, onClose, onComplete }: {
 
   useEffect(() => {
     dialog.current?.showModal();
+    return stopTimerVoice;
   }, []);
 
   useEffect(() => {
-    if (!running) return;
-    const refresh = () => setNow(Date.now());
+    if (!running || deadline === null) return;
+    const refresh = () => {
+      const current = Date.now();
+      const secondsLeft = Math.max(0, Math.ceil((deadline - current) / 1000));
+      setNow(current);
+      if (secondsLeft <= 10 && lastSpokenSecond.current !== secondsLeft) {
+        lastSpokenSecond.current = secondsLeft;
+        speakTimer(secondsLeft === 0 ? (resting ? 'Rest complete.' : 'Time is up.') : String(secondsLeft));
+      }
+    };
     const interval = window.setInterval(refresh, 250);
     document.addEventListener('visibilitychange', refresh);
     return () => {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [running]);
+  }, [deadline, resting, running]);
 
   useEffect(() => {
     heading.current?.focus();
   }, [exerciseIndex, setNumber, resting, finished, confirmExit]);
 
   function clearTimer() {
+    stopTimerVoice();
+    lastSpokenSecond.current = null;
     setDeadline(null);
     setPausedSeconds(null);
   }
@@ -71,6 +96,7 @@ export function WorkoutPlayer({ session, onClose, onComplete }: {
 
   function pause() {
     if (deadline === null) return;
+    stopTimerVoice();
     setPausedSeconds(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
     setDeadline(null);
   }
@@ -83,6 +109,7 @@ export function WorkoutPlayer({ session, onClose, onComplete }: {
       const start = Date.now();
       setNow(start);
       setDeadline(start + remaining * 1000);
+      speakTimer(pausedSeconds !== null ? 'Timer resumed.' : resting ? 'Rest starts now.' : 'Timer started.');
     }
   }
 
