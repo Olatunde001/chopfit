@@ -461,6 +461,12 @@ test('welcome supports personalized sign-in and the guest meal and workout flows
     await player.getByRole('button', { name: 'Save workout' }).click();
     await player.waitFor({ state: 'hidden' });
     assert.equal(await monday.getByRole('checkbox').isChecked(), true);
+    const lastDay = page.locator('#panel-workouts > section').last();
+    await lastDay.getByRole('heading', { name: /^Monday/ }).waitFor();
+    await monday.getByRole('checkbox').uncheck();
+    await lastDay.getByRole('heading', { name: /^Saturday/ }).waitFor();
+    await monday.getByRole('checkbox').check();
+    await lastDay.getByRole('heading', { name: /^Monday/ }).waitFor();
     await page.locator('#w-setting').selectOption('gym');
     await page.reload();
     await openTab('Progress');

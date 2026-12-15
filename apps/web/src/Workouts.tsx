@@ -155,6 +155,12 @@ export function Workouts({ analysis, weightKg, today }: { analysis: EligibleResu
   }
 
   const completed = completedThisWeek(done, weekStart, todayIndex).length;
+  const orderedDays = [todayIndex, ...WEEKDAYS.map((_, index) => index).filter((index) => index !== todayIndex)];
+  const isCompletedDay = (index: number) => week.days[index] != null && done.has(`${weekStart}:${index}`);
+  const displayedDays = [
+    ...orderedDays.filter((index) => !isCompletedDay(index)),
+    ...orderedDays.filter(isCompletedDay),
+  ];
   const { summary } = week;
 
   return (
@@ -204,7 +210,7 @@ export function Workouts({ analysis, weightKg, today }: { analysis: EligibleResu
         </p>
       </section>
 
-      {[todayIndex, ...WEEKDAYS.map((_, i) => i).filter((i) => i !== todayIndex)].map((i) => {
+      {displayedDays.map((i) => {
         const session = week.days[i];
         const key = `${weekStart}:${i}`;
         const isToday = i === todayIndex;
