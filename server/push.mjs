@@ -28,17 +28,17 @@ function headers(config) {
   return { Authorization: `Key ${config.key}`, 'Content-Type': 'application/json' };
 }
 
-export async function verifyPushSubscription(config, { subscriptionId, onesignalId, token } = {}) {
-  if (![subscriptionId, onesignalId].every((id) => typeof id === 'string' && uuid.test(id))
-      || typeof token !== 'string' || !token || token.length > 4096) return false;
+export async function verifyPushSubscription(config, { subscriptionId, onesignalId } = {}) {
+  if (![subscriptionId, onesignalId].every((id) => typeof id === 'string' && uuid.test(id))) return false;
   const response = await fetch(`${provider}/apps/${config.appId}/users/by/onesignal_id/${onesignalId}`, {
     headers: headers(config), signal: AbortSignal.timeout(8000),
   });
   if (response.status === 404) return false;
   if (!response.ok) throw new Error('Could not verify the OneSignal subscription.');
   const user = await response.json();
+  // The token can rotate while OneSignal syncs; the active subscription ID is stable.
   return user.subscriptions?.some((entry) =>
-    entry.id === subscriptionId && entry.token === token && entry.enabled === true) ?? false;
+    entry.id === subscriptionId && entry.enabled === true) ?? false;
 }
 
 function requestId(seed) {
