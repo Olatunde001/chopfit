@@ -43,13 +43,25 @@ declare global {
 
 let initialization: Promise<OneSignal> | undefined;
 
+export const REMINDER_PREFERENCE_CHANGED = 'chopfit:reminder-preference-changed';
+
+export function publishReminderPreference(enabled: boolean) {
+  window.dispatchEvent(new CustomEvent(REMINDER_PREFERENCE_CHANGED, { detail: { enabled } }));
+}
+
 export function loadOneSignal() {
-  initialization ??= fetch('/api/account?pushConfig=1').then(async (response) => {
-    if (!response.ok) throw new Error('Could not load notification settings.');
-    const { appId } = await response.json();
-    if (!appId) throw new Error('Notifications are still being set up for this address.');
-    return initializeSdk(appId);
-  });
+  if (!initialization) {
+    initialization = fetch('/api/account?pushConfig=1').then(async (response) => {
+      if (!response.ok) throw new Error(`Could not load notification settings (HTTP ${response.status}).`);
+      const { appId } = await response.json();
+      if (!appId) throw new Error('Notifications are still being set up for this address.');
+      return initializeSdk(appId);
+    }).catch((failure: unknown) => {
+      // A failed first load must not permanently poison retries for this page session.
+      initialization = undefined;
+      throw failure;
+    });
+  }
   return initialization;
 }
 

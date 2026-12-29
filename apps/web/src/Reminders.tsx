@@ -1,8 +1,19 @@
 import { useEffect, useState } from 'react';
-import { loadOneSignal, needsHomeScreenForPush } from './pushSubscriptions.ts';
+import { loadOneSignal, needsHomeScreenForPush, publishReminderPreference, type PushSubscription } from './pushSubscriptions.ts';
 
 type Schedule = { ready: boolean; enabled: boolean; canAttach?: boolean; subscriptionId: string | null };
 type PushSdk = Awaited<ReturnType<typeof loadOneSignal>>;
+
+function startupFailureMessage(failure: unknown): string {
+  const name = failure instanceof Error ? failure.name : 'Error';
+  const message = failure instanceof Error ? failure.message : 'Unknown OneSignal startup error.';
+  const safeMessage = message
+    .replace(/\b(token|authorization|api[ _-]?key)\b\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
+    .replace(/[\r\n]+/g, ' ')
+    .trim()
+    .slice(0, 180);
+  return `Notifications could not start (${name}${safeMessage ? `: ${safeMessage}` : ''}).`;
+}
 
 async function reminderRequest(body?: object, signal?: AbortSignal): Promise<Schedule> {
   const response = await fetch('/api/account?reminderPilot=1', {
@@ -16,12 +27,39 @@ async function reminderRequest(body?: object, signal?: AbortSignal): Promise<Sch
   return result;
 }
 
+async function waitForPushSubscription(push: PushSubscription, onesignalId: () => string | undefined) {
+  const current = () => push.optedIn && push.id && push.token && onesignalId();
+  const ready = current();
+  if (ready) return { id: push.id!, token: push.token!, onesignalId: onesignalId()! };
+
+  return new Promise<{ id: string; token: string; onesignalId: string }>((resolve, reject) => {
+    const finish = () => {
+      window.clearTimeout(timeout);
+      push.removeEventListener('change', check);
+    };
+    const check = () => {
+      const id = current();
+      if (!id) return;
+      finish();
+      resolve({ id: push.id!, token: push.token!, onesignalId: onesignalId()! });
+    };
+    const timeout = window.setTimeout(() => {
+      finish();
+      reject(new Error('Notifications are taking longer than expected to start. Try again in a moment.'));
+    }, 10_000);
+    push.addEventListener('change', check);
+    check();
+  });
+}
+
 export function Reminders() {
   const needsHomeScreen = needsHomeScreenForPush();
   const [sdk, setSdk] = useState<PushSdk>();
   const [subscriptionId, setSubscriptionId] = useState<string | null>(null);
   const [schedule, setSchedule] = useState<Schedule>();
   const [attempt, setAttempt] = useState(0);
+  const [sdkAttempt, setSdkAttempt] = useState(0);
+  const [optOutPending, setOptOutPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -34,7 +72,7 @@ export function Reminders() {
   }, [attempt]);
 
   useEffect(() => {
-    if (needsHomeScreen) return;
+    if (needsHomeScreen || !schedule?.enabled || !schedule.subscriptionId) return;
     let active = true;
     let cleanup: (() => void) | undefined;
     loadOneSignal().then((client) => {
@@ -50,14 +88,18 @@ export function Reminders() {
       // OneSignal exposes a class. Store it without letting React call it as a state updater.
       setSdk(() => client);
       update();
-    }).catch(() => {
-      if (active) setError('Notifications could not start on this address.');
+    }).catch((failure: unknown) => {
+      if (active) {
+        const message = startupFailureMessage(failure);
+        console.error('ChopFit OneSignal initialization failed', message);
+        setError(message);
+      }
     });
     return () => {
       active = false;
       cleanup?.();
     };
-  }, [needsHomeScreen]);
+  }, [needsHomeScreen, schedule?.enabled, schedule?.subscriptionId, sdkAttempt]);
 
   useEffect(() => {
     if (!schedule?.ready || !schedule.enabled || schedule.canAttach === false || !sdk || !subscriptionId || schedule.subscriptionId === subscriptionId || busy) return;
@@ -74,27 +116,48 @@ export function Reminders() {
   }, [schedule, sdk, subscriptionId, busy]);
 
   async function changeReminders() {
-    if (!schedule || busy) return;
+    if (!schedule?.ready || schedule.canAttach === false || busy) return;
     setBusy(true);
     setError('');
+    let serverPaused = false;
     try {
-      if (schedule.enabled && schedule.subscriptionId) {
-        setSchedule(await reminderRequest({ action: 'disable' }));
-      } else if (sdk) {
-        const push = sdk.User.PushSubscription;
-        if (!push.optedIn) await push.optIn();
+      if (optOutPending || (schedule.enabled && schedule.subscriptionId)) {
+        if (!optOutPending) {
+          const disabled = await reminderRequest({ action: 'disable' });
+          setSchedule(disabled);
+          publishReminderPreference(false);
+          serverPaused = true;
+          setOptOutPending(true);
+        }
+        const client = sdk ?? await loadOneSignal();
+        const push = client.User.PushSubscription;
+        if (push.optedIn) await push.optOut();
+        setSubscriptionId(null);
+        setSdk(undefined);
+        setOptOutPending(false);
+      } else {
+        const client = sdk ?? await loadOneSignal();
+        setSdk(() => client);
+        if (!client.Notifications.isPushSupported()) {
+          throw new Error('Push notifications are unavailable in this browser.');
+        }
+        const push = client.User.PushSubscription;
         if (window.Notification?.permission === 'denied') {
           throw new Error('Allow ChopFit notifications in your device settings, then try again.');
         }
-        if (!push.optedIn || !push.id || !push.token || !sdk.User.onesignalId) {
-          throw new Error('Allow notifications when prompted. If you already allowed them, try again in a moment.');
-        }
-        setSchedule(await reminderRequest({
-          action: 'enable', subscriptionId: push.id, token: push.token, onesignalId: sdk.User.onesignalId,
-        }));
+        if (!push.optedIn) await push.optIn();
+        const subscription = await waitForPushSubscription(push, () => client.User.onesignalId);
+        setSubscriptionId(subscription.id);
+        const enabled = await reminderRequest({
+          action: 'enable', ...subscription,
+        });
+        setSchedule(enabled);
+        publishReminderPreference(enabled.enabled);
       }
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not update reminders.');
+      setError(serverPaused || optOutPending
+        ? 'Inactivity reminders are paused, but this device could not unsubscribe from OneSignal. You will not receive ChopFit inactivity reminders; try again to finish turning notifications off.'
+        : failure instanceof Error ? failure.message : 'Could not update reminders.');
     } finally {
       setBusy(false);
     }
@@ -114,12 +177,19 @@ export function Reminders() {
       {schedule?.ready && schedule.canAttach === false && <p className="hint">Manage reminders on www.chopfit.com.ng.</p>}
       {schedule?.ready && schedule.canAttach !== false && (
         <button className="secondary" type="button" onClick={changeReminders}
-          disabled={busy || (!schedule.subscriptionId && !sdk)}>
-          {busy ? 'Updating reminders…' : schedule.enabled && schedule.subscriptionId
+          disabled={busy}>
+          {busy ? (optOutPending || (schedule.enabled && schedule.subscriptionId) ? 'Turning reminders off…' : 'Starting notifications…') : optOutPending
+            ? 'Finish turning notifications off' : schedule.enabled && schedule.subscriptionId
             ? 'Pause inactivity reminders' : schedule.enabled ? 'Allow notifications' : 'Resume inactivity reminders'}
         </button>
       )}
       {error && <p className="error" role="alert">{error}</p>}
+      {error && schedule?.ready && !sdk && !needsHomeScreen && (
+        <button className="secondary" type="button" onClick={() => {
+          setError('');
+          setSdkAttempt((value) => value + 1);
+        }}>Retry notification setup</button>
+      )}
     </section>
   );
 }

@@ -24,7 +24,7 @@ import { formatCalories, WORKOUT_CALORIE_NOTE } from './calories.ts';
 import { completedThisWeek, loadDone, loadSettings, saveWorkoutSettings, WorkoutSettingsFields, Workouts, type Settings } from './Workouts.tsx';
 import { LocalWeightRepository } from './repository.ts';
 import { Reminders } from './Reminders.tsx';
-import { loadOneSignal, needsHomeScreenForPush } from './pushSubscriptions.ts';
+import { loadOneSignal, needsHomeScreenForPush, REMINDER_PREFERENCE_CHANGED } from './pushSubscriptions.ts';
 
 type Tab = 'plan' | 'meals' | 'workouts' | 'progress' | 'profile';
 
@@ -129,6 +129,7 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
   const [form, setForm] = useState<FormState>(loadForm);
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [remindersEnabled, setRemindersEnabled] = useState<boolean>();
   const [tab, setTab] = useState<Tab>(() => {
     const destination = new URLSearchParams(window.location.search).get('tab');
     return destination === 'workouts' || destination === 'meals' ? destination : 'plan';
@@ -149,7 +150,36 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
   }, [tab]);
 
   useEffect(() => {
-    if (!pushReminders || needsHomeScreenForPush()) return;
+    if (!pushReminders) {
+      setRemindersEnabled(false);
+      return;
+    }
+    let active = true;
+    const syncPreference = () => {
+      void fetch('/api/account?reminderPilot=1').then(async (response) => {
+        if (!response.ok) throw new Error('Could not load reminder preference.');
+        const preference = await response.json();
+        if (active) setRemindersEnabled(Boolean(
+          preference.ready && preference.enabled && preference.canAttach !== false && preference.subscriptionId,
+        ));
+      }).catch(() => {
+        if (active) setRemindersEnabled(false);
+      });
+    };
+    const onPreferenceChange = (event: Event) => {
+      const enabled = (event as CustomEvent<{ enabled?: boolean }>).detail?.enabled;
+      if (typeof enabled === 'boolean') setRemindersEnabled(enabled);
+    };
+    window.addEventListener(REMINDER_PREFERENCE_CHANGED, onPreferenceChange);
+    syncPreference();
+    return () => {
+      active = false;
+      window.removeEventListener(REMINDER_PREFERENCE_CHANGED, onPreferenceChange);
+    };
+  }, [pushReminders]);
+
+  useEffect(() => {
+    if (!pushReminders || !remindersEnabled || needsHomeScreenForPush()) return;
     let active = true;
     let cleanup: (() => void) | undefined;
     loadOneSignal().then(({ Notifications }) => {
@@ -167,10 +197,10 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
       active = false;
       cleanup?.();
     };
-  }, [pushReminders, goTo]);
+  }, [pushReminders, remindersEnabled, goTo]);
 
   useEffect(() => {
-    if (!pushReminders) return;
+    if (!pushReminders || !remindersEnabled) return;
     const recordActivity = () => {
       if (document.visibilityState !== 'visible') return;
       void fetch('/api/account?reminderPilot=1', {
@@ -187,7 +217,7 @@ export function App({ account, signedIn = false, firstName, onSignIn, pushRemind
       document.removeEventListener('visibilitychange', recordActivity);
       window.clearInterval(heartbeat);
     };
-  }, [pushReminders]);
+  }, [pushReminders, remindersEnabled]);
 
   // The details the current plan was generated from; set on first load if valid, and on each successful submit.
   const [saved, setSaved] = useState<FormState | null>(() => {
