@@ -3,6 +3,7 @@ import { loadOneSignal, needsHomeScreenForPush, publishReminderPreference, type 
 
 type Schedule = { ready: boolean; enabled: boolean; canAttach?: boolean; subscriptionId: string | null };
 type PushSdk = Awaited<ReturnType<typeof loadOneSignal>>;
+type PushDiagnostic = { subscriptionId: string; onesignalId: string };
 
 function startupFailureMessage(failure: unknown): string {
   const name = failure instanceof Error ? failure.name : 'Error';
@@ -60,6 +61,7 @@ export function Reminders() {
   const [attempt, setAttempt] = useState(0);
   const [sdkAttempt, setSdkAttempt] = useState(0);
   const [optOutPending, setOptOutPending] = useState(false);
+  const [pushDiagnostic, setPushDiagnostic] = useState<PushDiagnostic>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -148,10 +150,12 @@ export function Reminders() {
         if (!push.optedIn) await push.optIn();
         const subscription = await waitForPushSubscription(push, () => client.User.onesignalId);
         setSubscriptionId(subscription.id);
+        setPushDiagnostic({ subscriptionId: subscription.id, onesignalId: subscription.onesignalId });
         const enabled = await reminderRequest({
           action: 'enable', ...subscription,
         });
         setSchedule(enabled);
+        setPushDiagnostic(undefined);
         publishReminderPreference(enabled.enabled);
       }
     } catch (failure) {
@@ -184,6 +188,12 @@ export function Reminders() {
         </button>
       )}
       {error && <p className="error" role="alert">{error}</p>}
+      {error && pushDiagnostic && (
+        <details className="hint">
+          <summary>OneSignal diagnostic IDs</summary>
+          <p>Subscription ID: {pushDiagnostic.subscriptionId}<br />OneSignal ID: {pushDiagnostic.onesignalId}</p>
+        </details>
+      )}
       {error && schedule?.ready && !sdk && !needsHomeScreen && (
         <button className="secondary" type="button" onClick={() => {
           setError('');
