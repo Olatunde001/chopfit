@@ -71,24 +71,41 @@ function initializeSdk(appId: string) {
       reject(new Error('Service workers are unavailable.'));
       return;
     }
-    const script = document.createElement('script');
-    script.src = 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js';
-    script.async = true;
-    const timeout = window.setTimeout(() => reject(new Error('OneSignal setup timed out.')), 10_000);
-    script.onerror = () => {
+    const scriptUrl = 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js';
+    const existingScript = document.querySelector<HTMLScriptElement>(`script[src="${scriptUrl}"]`);
+    const script = existingScript ?? document.createElement('script');
+    if (!existingScript) {
+      script.src = scriptUrl;
+      script.async = true;
+    }
+    let settled = false;
+    const finish = (failure?: unknown, client?: OneSignal) => {
+      if (settled) return;
+      settled = true;
       window.clearTimeout(timeout);
-      reject(new Error('OneSignal failed to load.'));
+      if (failure && script.dataset.loaded !== 'true') script.remove();
+      if (failure) reject(failure);
+      else resolve(client!);
+    };
+    const timeout = window.setTimeout(() => finish(new Error('OneSignal setup timed out after 30 seconds.')), 30_000);
+    script.onload = () => { script.dataset.loaded = 'true'; };
+    script.onerror = () => {
+      finish(new Error('OneSignal failed to load.'));
     };
     window.OneSignalDeferred ??= [];
-    window.OneSignalDeferred.push((sdk) => {
+    const initialize = (sdk: OneSignal) => {
+      if (settled) return;
       sdk.init({
         appId,
         autoResubscribe: false,
         notificationClickHandlerMatch: 'origin',
         notificationClickHandlerAction: 'focus',
       })
-        .then(() => resolve(sdk), reject).finally(() => window.clearTimeout(timeout));
-    });
-    document.head.append(script);
+        .then(() => finish(undefined, sdk), finish);
+    };
+    window.OneSignalDeferred.push(initialize);
+    if (!existingScript) {
+      document.head.append(script);
+    }
   });
 }
