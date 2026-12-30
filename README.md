@@ -12,7 +12,8 @@ Meal prep and workout app for Nigeria and West Africa. Monorepo:
 
 ## Deploy (Vercel)
 `vercel.json` already sets the install command, build command and output folder (`apps/web/dist`).
-Import the repository in Vercel and deploy with the defaults; no environment variables are needed.
+Import the repository in Vercel and deploy with the defaults. The guest app needs no environment variables.
+Accounts, photo scanning and reminders need server settings: `DATABASE_URL` and the Neon Auth settings for accounts, `GEMINI_API_KEY` for photo scanning, and `CRON_SECRET` plus the OneSignal keys for reminders.
 
 ### Meal photo scanning
 

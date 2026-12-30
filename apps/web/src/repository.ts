@@ -78,9 +78,4 @@ export class LocalWeightRepository implements WeightRepository {
   async remove(id: string): Promise<void> {
     this.write(this.read().filter((e) => e.id !== id));
   }
-
-  /** Replaces everything stored on this device (used when syncing from the cloud). */
-  replaceAll(entries: WeightEntry[]): void {
-    this.write(entries);
-  }
 }
