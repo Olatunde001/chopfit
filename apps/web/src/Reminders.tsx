@@ -32,16 +32,16 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 async function waitForPushSubscription(push: PushSubscription, onesignalId: () => string | undefined) {
   const read = () => {
-    const id = push.id;
+    const subscriptionId = push.id;
     const token = push.token;
     const userId = onesignalId();
-    if (!push.optedIn || !id || !token || !uuid.test(id) || !userId || !uuid.test(userId)) return;
-    return { id, token, onesignalId: userId };
+    if (!push.optedIn || !subscriptionId || !token || !uuid.test(subscriptionId) || !userId || !uuid.test(userId)) return;
+    return { subscriptionId, token, onesignalId: userId };
   };
   const ready = read();
   if (ready) return ready;
 
-  return new Promise<{ id: string; token: string; onesignalId: string }>((resolve, reject) => {
+  return new Promise<{ subscriptionId: string; token: string; onesignalId: string }>((resolve, reject) => {
     let timeout: number;
     let poll: number | undefined;
     const finish = () => {
@@ -162,8 +162,8 @@ export function Reminders() {
         }
         if (!push.optedIn) await push.optIn();
         const subscription = await waitForPushSubscription(push, () => client.User.onesignalId);
-        setSubscriptionId(subscription.id);
-        setPushDiagnostic({ subscriptionId: subscription.id, onesignalId: subscription.onesignalId });
+        setSubscriptionId(subscription.subscriptionId);
+        setPushDiagnostic({ subscriptionId: subscription.subscriptionId, onesignalId: subscription.onesignalId });
         const enabled = await reminderRequest({
           action: 'enable', ...subscription,
         });
