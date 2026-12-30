@@ -79,8 +79,15 @@ export async function reminderPreference(sql, accountId, origin, req, res) {
   if (current?.enabled && current.push_origin === origin && current.subscription_id === req.body?.subscriptionId) {
     return res.status(200).json({ ready, enabled: true, subscriptionId: current.subscription_id });
   }
-  if (!await verifyPushSubscription(config, req.body)) {
-    return res.status(409).json({ error: 'The device subscription is still syncing. Try again in a moment.' });
+  const verification = await verifyPushSubscription(config, req.body);
+  if (!verification.verified) {
+    const errors = {
+      invalid_ids: 'The browser returned incomplete notification details. Reload ChopFit and try again.',
+      user_not_found: 'OneSignal could not find this device in the configured app. Check that the App ID and API key belong to the same OneSignal app.',
+      subscription_not_found: 'OneSignal found this device, but not its current push subscription. Turn reminders off and on again, then retry.',
+      subscription_disabled: 'OneSignal reports this device subscription as disabled. Check notification permission in your browser or phone settings.',
+    };
+    return res.status(409).json({ error: errors[verification.reason] ?? 'OneSignal could not verify this device subscription.' });
   }
   try {
     const [saved] = await sql`INSERT INTO chopfit.reminder_pilot (account_id, subscription_id, push_origin)
