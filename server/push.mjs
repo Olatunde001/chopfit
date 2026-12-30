@@ -29,16 +29,19 @@ function headers(config) {
 }
 
 export async function verifyPushSubscription(config, { subscriptionId, onesignalId } = {}) {
-  if (![subscriptionId, onesignalId].every((id) => typeof id === 'string' && uuid.test(id))) return false;
+  if (![subscriptionId, onesignalId].every((id) => typeof id === 'string' && uuid.test(id))) {
+    return { verified: false, reason: 'invalid_ids' };
+  }
   const response = await fetch(`${provider}/apps/${config.appId}/users/by/onesignal_id/${onesignalId}`, {
     headers: headers(config), signal: AbortSignal.timeout(8000),
   });
-  if (response.status === 404) return false;
-  if (!response.ok) throw new Error('Could not verify the OneSignal subscription.');
+  if (response.status === 404) return { verified: false, reason: 'user_not_found' };
+  if (!response.ok) throw new Error(`OneSignal verification returned HTTP ${response.status}.`);
   const user = await response.json();
-  // The token can rotate while OneSignal syncs; the active subscription ID is stable.
-  return user.subscriptions?.some((entry) =>
-    entry.id === subscriptionId && entry.enabled === true) ?? false;
+  const subscription = user.subscriptions?.find((entry) => entry.id === subscriptionId);
+  if (!subscription) return { verified: false, reason: 'subscription_not_found' };
+  if (subscription.enabled !== true) return { verified: false, reason: 'subscription_disabled' };
+  return { verified: true };
 }
 
 function requestId(seed) {
