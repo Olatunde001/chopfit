@@ -149,6 +149,18 @@ export default async function handler(req, res) {
     return rows.length ? res.status(200).json(rows[0]) : res.status(409).json({ error: 'Account data changed on another device.' });
   } catch (error) {
     console.error('ChopFit account operation failed', error?.code ?? error?.name);
+    if (reminderPilot && /^OneSignal verification returned HTTP (401|403|404|5\d\d)\.$/.test(error?.message ?? '')) {
+      const status = Number(error.message.match(/HTTP (\d+)/)?.[1]);
+      const errorMessage = status === 401 || status === 403
+        ? 'OneSignal rejected the server credentials. Check that the REST API key belongs to the configured OneSignal app.'
+        : status === 404
+          ? 'OneSignal could not find this device in the configured app. Check that the App ID and API key belong to the same OneSignal app.'
+          : 'OneSignal is temporarily unavailable. Try again in a moment.';
+      return res.status(status >= 500 ? 503 : 502).json({ error: errorMessage });
+    }
+    if (reminderPilot && (error?.name === 'TimeoutError' || error?.name === 'AbortError')) {
+      return res.status(503).json({ error: 'OneSignal did not respond in time. Try notification setup again in a moment.' });
+    }
     return res.status(503).json({ error: 'Account storage is unavailable.' });
   }
 }
