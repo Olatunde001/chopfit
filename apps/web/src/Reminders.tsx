@@ -28,27 +28,40 @@ async function reminderRequest(body?: object, signal?: AbortSignal): Promise<Sch
   return result;
 }
 
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 async function waitForPushSubscription(push: PushSubscription, onesignalId: () => string | undefined) {
-  const current = () => push.optedIn && push.id && push.token && onesignalId();
-  const ready = current();
-  if (ready) return { id: push.id!, token: push.token!, onesignalId: onesignalId()! };
+  const read = () => {
+    const id = push.id;
+    const token = push.token;
+    const userId = onesignalId();
+    if (!push.optedIn || !id || !token || !uuid.test(id) || !userId || !uuid.test(userId)) return;
+    return { id, token, onesignalId: userId };
+  };
+  const ready = read();
+  if (ready) return ready;
 
   return new Promise<{ id: string; token: string; onesignalId: string }>((resolve, reject) => {
+    let timeout: number;
+    let poll: number | undefined;
     const finish = () => {
       window.clearTimeout(timeout);
+      if (poll !== undefined) window.clearInterval(poll);
       push.removeEventListener('change', check);
     };
     const check = () => {
-      const id = current();
-      if (!id) return;
+      const subscription = read();
+      if (!subscription) return;
       finish();
-      resolve({ id: push.id!, token: push.token!, onesignalId: onesignalId()! });
+      resolve(subscription);
     };
-    const timeout = window.setTimeout(() => {
+    timeout = window.setTimeout(() => {
       finish();
-      reject(new Error('Notifications are taking longer than expected to start. Try again in a moment.'));
-    }, 10_000);
+      reject(new Error('OneSignal has not finished syncing this device. Try notification setup again in a moment.'));
+    }, 20_000);
     push.addEventListener('change', check);
+    // The OneSignal user ID can arrive after the subscription change event.
+    poll = window.setInterval(check, 250);
     check();
   });
 }
