@@ -57,7 +57,9 @@ export function WorkoutPlayer({ session, onClose, onComplete }: {
       setNow(current);
       if (secondsLeft <= 10 && lastSpokenSecond.current !== secondsLeft) {
         lastSpokenSecond.current = secondsLeft;
-        speakTimer(secondsLeft === 0 ? (resting ? 'Rest complete.' : 'Time is up.') : String(secondsLeft));
+        speakTimer(secondsLeft === 0
+          ? (resting ? 'Rest complete.' : 'Time is up.')
+          : secondsLeft === 10 ? '10 seconds remaining.' : String(secondsLeft));
       }
     };
     const interval = window.setInterval(refresh, 250);
@@ -106,10 +108,16 @@ export function WorkoutPlayer({ session, onClose, onComplete }: {
     if (running) {
       pause();
     } else {
+      const resumed = pausedSeconds !== null;
       const start = Date.now();
       setNow(start);
       setDeadline(start + remaining * 1000);
-      speakTimer(pausedSeconds !== null ? 'Timer resumed.' : resting ? 'Rest starts now.' : 'Timer started.');
+      lastSpokenSecond.current = remaining <= 10 ? remaining : null;
+      const timerLabel = resting ? 'Rest timer' : 'Timer';
+      const announcement = remaining <= 10
+        ? `${timerLabel} ${resumed ? 'resumed' : 'started'}. ${remaining} ${remaining === 1 ? 'second' : 'seconds'} remaining.`
+        : resumed ? 'Timer resumed.' : resting ? 'Rest starts now.' : 'Timer started.';
+      speakTimer(announcement);
     }
   }
 
